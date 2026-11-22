@@ -63,7 +63,7 @@ export default function InvoicePage({ params }: { params: Promise<{ tripId: stri
 
       <div className="min-h-screen py-8" style={{ backgroundColor: '#F8F9FA' }}>
         {/* Action bar - hidden on print */}
-        <div className="no-print max-w-3xl mx-auto mb-5 px-4 flex items-center justify-between">
+        <div className="no-print max-w-3xl mx-auto mb-5 px-4 flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/Dashboard/Trip/Booking"
             className="flex items-center gap-2 text-sm font-medium hover:underline"
@@ -73,7 +73,7 @@ export default function InvoicePage({ params }: { params: Promise<{ tripId: stri
             Back to Trips
           </Link>
 
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <button
               onClick={handlePrint}
               className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-white font-medium shadow-sm hover:shadow-md transition-all text-sm"

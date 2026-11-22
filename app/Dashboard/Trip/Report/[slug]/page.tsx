@@ -1,48 +1,57 @@
 'use client';
 import React, { useState } from 'react';
-import { ArrowLeft, MapPin, User, Phone, Car, Calendar, Clock, DollarSign, FileText, Printer, Download, Edit, Trash2, CheckCircle, XCircle, AlertCircle, Navigation } from 'lucide-react';
-import { useParams } from "next/navigation";
+import { ArrowLeft, MapPin, User, Phone, Car, Calendar, Clock, DollarSign, FileText, Printer, Edit, Trash2, CheckCircle, XCircle, AlertCircle, Navigation } from 'lucide-react';
+import { useParams, useRouter } from "next/navigation";
 import Link from 'next/link';
 
+function formatTripDate(value: unknown, options: Intl.DateTimeFormatOptions) {
+  if (typeof value !== 'string' && typeof value !== 'number' && !(value instanceof Date)) {
+    return '—';
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('en-US', options);
+}
+
 export default function TripDetailsPage() {
-   const params = useParams();
-const id = params?.slug; // <-- use the bracket name here
+  const params = useParams();
+  const router = useRouter();
+  const id = params?.slug; // <-- use the bracket name here
 
   // In a real app, you'd fetch this data based on the slug/ID from params
 
 
 
-const [trip, setTrip] = useState<any>(null);
-const [loading, setLoading] = useState(true);
-const [error, setError] = useState("");
+  const [trip, setTrip] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-React.useEffect(() => {
-  console.log("Trip ID:", id);
-  if (!id) return;
+  React.useEffect(() => {
+    console.log("Trip ID:", id);
+    if (!id) return;
 
-  const fetchTrip = async () => {
-    try {
-      const res = await fetch(`/api/trip/report/${id}`, { cache: "no-store" });
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData?.error || "Trip not found");
+    const fetchTrip = async () => {
+      try {
+        const res = await fetch(`/api/trip/report/${id}`, { cache: "no-store" });
+        if (!res.ok) {
+          const errorData = await res.json();
+          throw new Error(errorData?.error || "Trip not found");
+        }
+        const data = await res.json();
+        setTrip(data);
+      } catch (err: any) {
+        setError(err.message || "Failed to load trip");
+      } finally {
+        setLoading(false);
       }
-      const data = await res.json();
-      setTrip(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load trip");
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
 
-  fetchTrip();
-}, [id]);
+    fetchTrip();
+  }, [id]);
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const getStatusConfig = (status: string) => {
-    switch(status) {
+    switch (status) {
       case 'completed':
         return {
           bg: 'bg-green-50',
@@ -90,14 +99,8 @@ React.useEffect(() => {
     window.print();
   };
 
-  const handleDownload = () => {
-    // Generate PDF or download logic
-    alert('Downloading trip report...');
-  };
-
   const handleEdit = () => {
-    // Navigate to edit page
-    alert('Navigate to edit page');
+    router.push(`/Dashboard/Trip?edit=${encodeURIComponent(String(id))}`);
   };
 
   const handleDelete = () => {
@@ -111,29 +114,45 @@ React.useEffect(() => {
   };
 
   if (loading) {
-  return (
-    <div className="min-h-screen flex items-center justify-center">
-      <p className="text-lg">Loading trip details...</p>
-    </div>
-  );
-}
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-lg">Loading trip details...</p>
+      </div>
+    );
+  }
 
-if (error || !trip) {
-  return (
-    <div className="min-h-screen flex items-center justify-center">
-      <p className="text-red-600">{error || "Trip not found"}</p>
-    </div>
-  );
-}
-const statusConfig = getStatusConfig(trip.status);
+  if (error || !trip) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-red-600">{error || "Trip not found"}</p>
+      </div>
+    );
+  }
+  const tripId = typeof trip.tripNumber === 'string' && trip.tripNumber !== String(trip._id)
+    ? trip.tripNumber
+    : '';
+  const invoiceTripRef = trip.tripNumber ?? trip._id;
+  const customer = trip.customer ?? {};
+  const driver = trip.driver ?? {};
+  const vehicle = trip.vehicle ?? {};
+  const route = trip.route ?? {};
+  const fare = Number(trip.fare ?? trip.charges?.totalFare ?? trip.pricing?.estimatedFare ?? 0) || 0;
+  const tripDate = trip.tripDate ?? trip.timing?.tripDate ?? trip.createdAt;
+  const tripTime = trip.tripTime ?? trip.timing?.startTime ?? '—';
+  const distance = trip.distance ?? trip.odometer?.totalKm ?? trip.route?.estimatedKm;
+  const distanceLabel = distance == null || distance === ''
+    ? '—'
+    : typeof distance === 'number' ? `${distance} km` : distance;
+  const paymentMethod = trip.paymentMethod ?? trip.payment?.method ?? '—';
+  const statusConfig = getStatusConfig(trip.status);
 
   return (
 
     <div className="min-h-screen" style={{ backgroundColor: '#F8F9FA' }}>
-      <div className="max-w-7xl mx-auto px-6 py-8">
+      <div className="max-w-7xl mx-auto px-4 py-8 sm:px-6">
         {/* Header */}
         <div className="mb-6">
-          <button 
+          <button
             onClick={() => window.history.back()}
             className="flex items-center gap-2 mb-4 px-4 py-2 rounded-lg hover:bg-white transition-colors "
             style={{ color: '#5A6C7D' }}
@@ -141,12 +160,12 @@ const statusConfig = getStatusConfig(trip.status);
             <ArrowLeft className="w-5 h-5 hover:bg-blue-600" />
             Back to Trips
           </button>
-          
-          <div className="flex items-start justify-between">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
+
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-3 mb-2">
                 <h1 className="text-3xl font-bold" style={{ color: '#1A2332' }}>
-                  {trip.tripId}
+                  {tripId || 'Trip Details'}
                 </h1>
                 <span className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium border ${statusConfig.bg} ${statusConfig.text} ${statusConfig.border}`}>
                   {statusConfig.icon}
@@ -154,9 +173,9 @@ const statusConfig = getStatusConfig(trip.status);
                 </span>
               </div>
               <p style={{ color: '#5A6C7D' }}>
-                Created on {new Date(trip.createdAt).toLocaleDateString('en-US', { 
-                  year: 'numeric', 
-                  month: 'long', 
+                Created on {formatTripDate(trip.createdAt, {
+                  year: 'numeric',
+                  month: 'long',
                   day: 'numeric',
                   hour: '2-digit',
                   minute: '2-digit'
@@ -164,24 +183,18 @@ const statusConfig = getStatusConfig(trip.status);
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
-              
-<Link href={`/invoice/${trip.tripId}`} target="_blank">
-  <button className="flex items-center gap-2 px-4 py-2 rounded-lg text-white transition-all hover:shadow-md"
-    style={{ background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)' }}>
-    <FileText className="w-4 h-4" />
-    Generate Invoice
-  </button>
-</Link>
-              <button 
-                onClick={handleDownload}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg hover:bg-white transition-colors"
-                style={{ border: '1px solid #E5E7EB', color: '#5A6C7D' }}
-              >
-                <Download className="w-4 h-4" />
-                Download
-              </button>
-              <button 
+            <div className="flex flex-wrap items-center gap-2">
+
+              {trip.status === 'completed' && (
+                <Link href={`/invoice/${invoiceTripRef}`} target="_blank">
+                  <button className="flex items-center gap-2 px-4 py-2 rounded-lg text-white transition-all hover:shadow-md"
+                    style={{ background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)' }}>
+                    <FileText className="w-4 h-4" />
+                    Generate Invoice
+                  </button>
+                </Link>
+              )}
+              <button
                 onClick={handleEdit}
                 className="flex items-center gap-2 px-4 py-2 rounded-lg text-white transition-all hover:shadow-md"
                 style={{ background: 'linear-gradient(135deg, #2563EB 0%, #1E40AF 100%)' }}
@@ -189,7 +202,7 @@ const statusConfig = getStatusConfig(trip.status);
                 <Edit className="w-4 h-4" />
                 Edit Trip
               </button>
-              <button 
+              <button
                 onClick={handleDelete}
                 className="p-2 rounded-lg hover:bg-red-50 transition-colors"
                 style={{ border: '1px solid #EF4444', color: '#EF4444' }}
@@ -220,22 +233,22 @@ const statusConfig = getStatusConfig(trip.status);
                   <div className="flex-1 space-y-6">
                     <div>
                       <div className="text-sm font-medium mb-1" style={{ color: '#5A6C7D' }}>Pickup Location</div>
-                      <div className="font-medium" style={{ color: '#1A2332' }}>{trip.route.pickup}</div>
+                      <div className="font-medium" style={{ color: '#1A2332' }}>{route.pickup ?? '—'}</div>
                     </div>
                     <div>
                       <div className="text-sm font-medium mb-1" style={{ color: '#5A6C7D' }}>Drop-off Location</div>
-                      <div className="font-medium" style={{ color: '#1A2332' }}>{trip.route.dropoff}</div>
+                      <div className="font-medium" style={{ color: '#1A2332' }}>{route.dropoff ?? '—'}</div>
                     </div>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4 pt-4 border-t" style={{ borderColor: '#E5E7EB' }}>
                   <div>
                     <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Distance</div>
-                    <div className="font-semibold" style={{ color: '#1A2332' }}>{trip.distance}</div>
+                    <div className="font-semibold" style={{ color: '#1A2332' }}>{distanceLabel}</div>
                   </div>
                   <div>
                     <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Duration</div>
-                    <div className="font-semibold" style={{ color: '#1A2332' }}>{trip.duration}</div>
+                    <div className="font-semibold" style={{ color: '#1A2332' }}>{trip.duration ?? '—'}</div>
                   </div>
                 </div>
               </div>
@@ -252,14 +265,14 @@ const statusConfig = getStatusConfig(trip.status);
                 <div className="space-y-3">
                   <div>
                     <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Name</div>
-                    <div className="font-medium" style={{ color: '#1A2332' }}>{trip.customer.name}</div>
+                    <div className="font-medium" style={{ color: '#1A2332' }}>{customer.name ?? '—'}</div>
                   </div>
                   <div>
                     <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Phone</div>
                     <div className="flex items-center gap-2">
                       <Phone className="w-4 h-4" style={{ color: '#9CA3AF' }} />
-                      <a href={`tel:${trip.customer.phone}`} className="font-medium hover:underline" style={{ color: '#2563EB' }}>
-                        {trip.customer.phone}
+                      <a href={customer.phone ? `tel:${customer.phone}` : undefined} className="font-medium hover:underline" style={{ color: '#2563EB' }}>
+                        {customer.phone ?? '—'}
                       </a>
                     </div>
                   </div>
@@ -275,13 +288,18 @@ const statusConfig = getStatusConfig(trip.status);
                 <div className="space-y-3">
                   <div>
                     <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Name</div>
-                    <div className="font-medium" style={{ color: '#1A2332' }}>{trip.driver.name}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Driver ID</div>
-                    <div className="font-mono text-sm" style={{ color: '#5A6C7D' }}>
-                      {trip.driver.driverId}
+                    <div className="font-medium" style={{ color: '#1A2332' }}>{driver.name ?? '—'}</div>
+                    <div>
+                      <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Phone</div>
+                      <div className="flex items-center gap-2">
+                        <Phone className="w-4 h-4" style={{ color: '#9CA3AF' }} />
+                        <a href={driver.phone ? `tel:${driver.phone}` : undefined} className="font-medium hover:underline" style={{ color: '#2563EB' }}>
+                          {driver.phone ?? '—'}
+                        </a>
+                      </div>
                     </div>
+                    {/* <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Phone</div>
+                      <div className="font-medium" style={{ color: '#1A2332' }}>{driver.phone ?? '—'}</div> */}
                   </div>
                 </div>
               </div>
@@ -310,18 +328,12 @@ const statusConfig = getStatusConfig(trip.status);
               <div className="space-y-3">
                 <div>
                   <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Model</div>
-                  <div className="font-medium" style={{ color: '#1A2332' }}>{trip.vehicle.model}</div>
+                  <div className="font-medium" style={{ color: '#1A2332' }}>{vehicle.model ?? '—'}</div>
                 </div>
                 <div>
                   <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>License Plate</div>
                   <div className="font-mono font-bold text-lg px-3 py-2 rounded-lg inline-block" style={{ backgroundColor: '#F8F9FA', color: '#1A2332' }}>
-                    {trip.vehicle.number}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>Vehicle ID</div>
-                  <div className="font-mono text-sm" style={{ color: '#5A6C7D' }}>
-                    {trip.vehicle.vehicleId}
+                    {vehicle.number ?? vehicle.plate ?? '—'}
                   </div>
                 </div>
               </div>
@@ -336,7 +348,7 @@ const statusConfig = getStatusConfig(trip.status);
                   <div>
                     <div className="text-sm" style={{ color: '#5A6C7D' }}>Date</div>
                     <div className="font-medium" style={{ color: '#1A2332' }}>
-                      {new Date(trip.tripDate).toLocaleDateString('en-US', {
+                      {formatTripDate(tripDate, {
                         weekday: 'long',
                         year: 'numeric',
                         month: 'long',
@@ -349,7 +361,7 @@ const statusConfig = getStatusConfig(trip.status);
                   <Clock className="w-5 h-5" style={{ color: '#2563EB' }} />
                   <div>
                     <div className="text-sm" style={{ color: '#5A6C7D' }}>Time</div>
-                    <div className="font-medium" style={{ color: '#1A2332' }}>{trip.tripTime}</div>
+                    <div className="font-medium" style={{ color: '#1A2332' }}>{tripTime}</div>
                   </div>
                 </div>
               </div>
@@ -364,15 +376,15 @@ const statusConfig = getStatusConfig(trip.status);
               <div className="space-y-3">
                 <div className="flex justify-between">
                   <span style={{ color: '#5A6C7D' }}>Trip Fare</span>
-                  <span className="font-semibold" style={{ color: '#1A2332' }}>₹{trip.fare.toLocaleString('en-IN')}</span>
+                  <span className="font-semibold" style={{ color: '#1A2332' }}>₹{fare.toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex justify-between">
                   <span style={{ color: '#5A6C7D' }}>Payment Method</span>
-                  <span className="font-medium" style={{ color: '#1A2332' }}>{trip.paymentMethod}</span>
+                  <span className="font-medium" style={{ color: '#1A2332' }}>{paymentMethod}</span>
                 </div>
                 <div className="pt-3 border-t flex justify-between items-center" style={{ borderColor: '#2563EB' }}>
                   <span className="font-bold text-lg" style={{ color: '#1A2332' }}>Total Amount</span>
-                  <span className="font-bold text-2xl" style={{ color: '#2563EB' }}>₹{trip.fare.toLocaleString('en-IN')}</span>
+                  <span className="font-bold text-2xl" style={{ color: '#2563EB' }}>₹{fare.toLocaleString('en-IN')}</span>
                 </div>
               </div>
             </div>
@@ -382,18 +394,10 @@ const statusConfig = getStatusConfig(trip.status);
               <h3 className="text-lg font-bold mb-4" style={{ color: '#1A2332' }}>Trip Metadata</h3>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span style={{ color: '#5A6C7D' }}>Trip ID</span>
-                  <span className="font-mono" style={{ color: '#1A2332' }}>{trip.tripId}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span style={{ color: '#5A6C7D' }}>Database ID</span>
-                  <span className="font-mono text-xs" style={{ color: '#9CA3AF' }}>{trip._id}</span>
-                </div>
-                <div className="flex justify-between">
                   <span style={{ color: '#5A6C7D' }}>Last Updated</span>
                   <span style={{ color: '#1A2332' }}>
-                    {new Date(trip.updatedAt).toLocaleDateString('en-US', { 
-                      month: 'short', 
+                    {formatTripDate(trip.updatedAt, {
+                      month: 'short',
                       day: 'numeric',
                       hour: '2-digit',
                       minute: '2-digit'
@@ -417,7 +421,7 @@ const statusConfig = getStatusConfig(trip.status);
               <h3 className="text-xl font-bold" style={{ color: '#1A2332' }}>Delete Trip</h3>
             </div>
             <p className="mb-6" style={{ color: '#5A6C7D' }}>
-              Are you sure you want to delete trip <span className="font-semibold">{trip.tripId}</span>? This action cannot be undone.
+              Are you sure you want to delete trip <span className="font-semibold">{tripId || 'this trip'}</span>? This action cannot be undone.
             </p>
             <div className="flex gap-3">
               <button

@@ -41,19 +41,42 @@ export async function GET(
     } catch {}
 
     // Format data for the invoice component
+    const storedFare = Number(trip.charges?.totalFare);
+    const storedSubtotal = Number(trip.charges?.subtotal);
+    const storedTax = Number(trip.charges?.tax);
+    const hasStoredFare = Number.isFinite(storedFare) && storedFare > 0;
     const invoiceData = {
-      invoiceNo: trip.tripNumber || trip._id.toString(),
+      invoiceNo: trip.tripNumber && String(trip.tripNumber) !== String(trip._id)
+        ? trip.tripNumber
+        : '—',
       date: trip.timing?.tripDate || trip.createdAt,
       customerName: trip.customer?.name || '',
       customerPhone: trip.customer?.phone || '',
       tripType: 'One Way' as const,
       pickup: trip.route?.pickup || '',
       dropoff: trip.route?.dropoff || '',
-      distanceKm: trip.odometer?.totalKm || 0,
+      distanceKm: Number(trip.odometer?.totalKm) > 0
+        ? Number(trip.odometer.totalKm)
+        : Number(trip.route?.estimatedKm) || 0,
       ratePerKm: trip.charges?.costPerKm || 20,
+      distanceCost: Number(trip.charges?.distanceCost) > 0
+        ? Number(trip.charges.distanceCost)
+        : undefined,
       standbyMinutes: trip.charges?.waitingMinutes || 0,
+      waitingCost: Number(trip.charges?.waitingCost) > 0
+        ? Number(trip.charges.waitingCost)
+        : undefined,
       discount: trip.charges?.discount || 0,
-      gstRate: 5,
+      subtotal: hasStoredFare && Number.isFinite(storedSubtotal) && storedSubtotal > 0
+        ? storedSubtotal
+        : undefined,
+      taxAmount: hasStoredFare && Number.isFinite(storedTax) && storedTax > 0
+        ? storedTax
+        : undefined,
+      totalFare: hasStoredFare ? storedFare : undefined,
+      gstRate: hasStoredFare
+        ? storedSubtotal > 0 && storedTax > 0 ? (storedTax / storedSubtotal) * 100 : 0
+        : 5,
       vehicle: trip.vehicle
         ? { model: trip.vehicle.model, number: trip.vehicle.plate }
         : undefined,

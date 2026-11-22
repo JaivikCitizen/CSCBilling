@@ -20,6 +20,9 @@ type AdditionalService = {
 
 type Trip = {
   id: string;
+  tripNumber: string | null;
+  driverId: string | null;
+  vehicleId: string | null;
   customer: { name: string; phone: string };
   car: { carNumber: string; model: string };
   driver: { name: string };
@@ -32,19 +35,20 @@ type Trip = {
   additionalServices: AdditionalService[];
   totalCost: number;
   status: "active" | "completed";
+  canAssign: boolean;
   createdAt: string;
 };
 
 type DBTrip = {
-  _id: string;
-  tripNumber: string;
-  customer: { name: string; phone: string };
-  driver: { name: string };
-  vehicle: { model: string; number?: string; plate?: string };
-  route: { pickup: string; dropoff: string };
-  charges: { totalFare: number };
-  status: "completed" | "ongoing" | "pending" | "cancelled";
-  createdAt: string;
+  _id?: string;
+  tripNumber?: string;
+  customer?: { name?: string; phone?: string } | null;
+  driver?: { driverId?: string | null; name?: string } | null;
+  vehicle?: { vehicleId?: string | null; model?: string; number?: string; plate?: string } | null;
+  route?: { pickup?: string; dropoff?: string } | null;
+  charges?: { totalFare?: number } | null;
+  status?: "completed" | "ongoing" | "pending" | "cancelled";
+  createdAt?: string;
 };
 
 const COST_PER_KM = 20;
@@ -67,6 +71,9 @@ export default function TripsPage() {
   const [drivers, setDrivers] = useState<IDriver[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [showCustomerForm, setShowCustomerForm] = useState(false);
+  const [assigningTrip, setAssigningTrip] = useState<Trip | null>(null);
+  const [assignmentForm, setAssignmentForm] = useState({ driverId: '', vehicleId: '' });
+  const [savingAssignment, setSavingAssignment] = useState(false);
 
  const [formData, setFormData] = useState<{
   customerId: string;
@@ -95,14 +102,25 @@ const [newCustomer, setNewCustomer] = useState({
   phone: "",
   address: "",
 });
-const mapTrips = (dbTrips: DBTrip[] = []): Trip[] =>
-    dbTrips.map((t) => ({
-      id: t._id,
-      customer: t.customer,
-      car: { carNumber: t.vehicle.number || t.vehicle.plate || '', model: t.vehicle.model },
-      driver: t.driver,
-      fromLocation: t.route.pickup,
-      toLocation: t.route.dropoff,
+const mapTrips = (dbTrips: unknown): Trip[] =>
+    (Array.isArray(dbTrips) ? dbTrips : [])
+      .filter((trip): trip is DBTrip => Boolean(trip) && typeof trip === 'object')
+      .map((t, index) => ({
+      id: t._id || t.tripNumber || `trip-${index}`,
+      tripNumber: t.tripNumber && t.tripNumber !== String(t._id) ? t.tripNumber : null,
+      driverId: t.driver?.driverId ? String(t.driver.driverId) : null,
+      vehicleId: t.vehicle?.vehicleId ? String(t.vehicle.vehicleId) : null,
+      customer: {
+        name: t.customer?.name || 'Unknown customer',
+        phone: t.customer?.phone || '',
+      },
+      car: {
+        carNumber: t.vehicle?.number || t.vehicle?.plate || 'Unassigned',
+        model: t.vehicle?.model || '',
+      },
+      driver: { name: t.driver?.name || 'Unassigned' },
+      fromLocation: t.route?.pickup || '',
+      toLocation: t.route?.dropoff || '',
       startOdometer: 0,
       endOdometer: 0,
       totalKm: 0,
@@ -110,7 +128,8 @@ const mapTrips = (dbTrips: DBTrip[] = []): Trip[] =>
       additionalServices: [],
       totalCost: t.charges?.totalFare ?? 0,
       status: t.status === "completed" ? "completed" : "active",
-      createdAt: t.createdAt,
+      canAssign: t.status !== 'completed' && t.status !== 'cancelled',
+      createdAt: t.createdAt || '',
     }));
 
   useEffect(() => {
@@ -125,9 +144,9 @@ const mapTrips = (dbTrips: DBTrip[] = []): Trip[] =>
       const driversData = await dRes.json();
       const customersData = await cRes.json();
 
-      setCars(vehicles);
-      setDrivers(driversData);
-      setCustomers(customersData);
+      setCars(Array.isArray(vehicles) ? vehicles.filter(Boolean) : []);
+      setDrivers(Array.isArray(driversData) ? driversData.filter(Boolean) : []);
+      setCustomers(Array.isArray(customersData) ? customersData.filter(Boolean) : []);
     }
     loadData();
   }, []);
@@ -314,22 +333,164 @@ if (!driver) {
   const { totalKm, kmCost, waitingCost, servicesCost, totalCost } = calculateTotals();
   const availableCars = cars.filter(c => c.status === "available");
   const availableDrivers = drivers.filter(d => d.status === "available");
+  const sameId = (left: unknown, right: unknown) =>
+    left != null && right != null && String(left) === String(right);
+  const assignedVehicleForDriver = (driver: IDriver) =>
+    cars.find((car) =>
+      sameId(car._id, driver.vehicleId)
+      && (!car.assignedDriverId || sameId(car.assignedDriverId, driver._id)),
+    ) || cars.find((car) =>
+      sameId(car.assignedDriverId, driver._id)
+      && (!driver.vehicleId || sameId(driver.vehicleId, car._id)),
+    );
+  const assignedDriverForVehicle = (car: IVehicle) =>
+    drivers.find((driver) =>
+      sameId(driver._id, car.assignedDriverId)
+      && (!driver.vehicleId || sameId(driver.vehicleId, car._id)),
+    ) || drivers.find((driver) =>
+      sameId(driver.vehicleId, car._id)
+      && (!car.assignedDriverId || sameId(car.assignedDriverId, driver._id)),
+    );
+  const assignmentDrivers = drivers.filter((driver) => {
+    const vehicle = assignedVehicleForDriver(driver)
+      || (assigningTrip && sameId(driver._id, assignmentForm.driverId)
+        ? cars.find((car) => sameId(car._id, assigningTrip.vehicleId))
+        : undefined);
+    const isCurrentSelection = Boolean(
+      vehicle
+      && sameId(driver._id, assignmentForm.driverId)
+      && sameId(vehicle._id, assignmentForm.vehicleId),
+    );
+    return Boolean(vehicle)
+      && (driver.status !== 'on-trip' || isCurrentSelection)
+      && (vehicle?.status === 'available' || isCurrentSelection);
+  });
+  const assignmentCars = cars.filter((car) => {
+    const driver = assignedDriverForVehicle(car)
+      || (assigningTrip && sameId(car._id, assignmentForm.vehicleId)
+        ? drivers.find((item) => sameId(item._id, assignmentForm.driverId))
+        : undefined);
+    const isCurrentSelection = Boolean(
+      driver
+      && sameId(car._id, assignmentForm.vehicleId)
+      && sameId(driver._id, assignmentForm.driverId),
+    );
+    return Boolean(driver)
+      && (car.status === 'available' || isCurrentSelection)
+      && (driver?.status !== 'on-trip' || isCurrentSelection);
+  });
+
+  const tripDriverName = (trip: Trip) => {
+    const vehicle = cars.find((car) => car._id?.toString() === trip.vehicleId);
+    const driverId = trip.driverId || vehicle?.assignedDriverId?.toString();
+    return drivers.find((driver) => driver._id?.toString() === driverId)?.name
+      || (trip.driver.name !== 'Unassigned' ? trip.driver.name : '')
+      || vehicle?.assignedDriverName
+      || 'Unassigned';
+  };
+
+  const openAssignment = (trip: Trip) => {
+    const tripVehicle = cars.find((car) => car._id?.toString() === trip.vehicleId);
+    const tripDriver = drivers.find((driver) => driver._id?.toString() === trip.driverId);
+    const currentPairIsCompatible = Boolean(
+      tripVehicle
+      && tripDriver
+      && (!tripVehicle.assignedDriverId || sameId(tripVehicle.assignedDriverId, tripDriver._id))
+      && (!tripDriver.vehicleId || sameId(tripDriver.vehicleId, tripVehicle._id)),
+    );
+    const driver = currentPairIsCompatible
+      ? tripDriver
+      : tripVehicle
+        ? assignedDriverForVehicle(tripVehicle)
+        : tripDriver && assignedVehicleForDriver(tripDriver)
+          ? tripDriver
+          : undefined;
+    const vehicle = driver ? assignedVehicleForDriver(driver) : undefined;
+    setAssignmentForm({
+      vehicleId: (vehicle || (currentPairIsCompatible ? tripVehicle : undefined))?._id?.toString() || '',
+      driverId: driver?._id?.toString() || '',
+    });
+    setAssigningTrip(trip);
+  };
+
+  const saveAssignment = async () => {
+    if (!assigningTrip || !assignmentForm.driverId || !assignmentForm.vehicleId) {
+      alert('Select both a driver and a vehicle');
+      return;
+    }
+    const selectedDriver = drivers.find(
+      (driver) => driver._id?.toString() === assignmentForm.driverId,
+    );
+    const selectedVehicle = cars.find(
+      (vehicle) => vehicle._id?.toString() === assignmentForm.vehicleId,
+    );
+    if (
+      !selectedDriver
+      || !selectedVehicle
+      || !(
+        (sameId(selectedDriver.vehicleId, assignmentForm.vehicleId)
+          && sameId(selectedVehicle.assignedDriverId, assignmentForm.driverId))
+        || (
+          sameId(selectedDriver.vehicleId, assignmentForm.vehicleId)
+          && !selectedVehicle.assignedDriverId
+        )
+        || (
+          sameId(selectedVehicle.assignedDriverId, assignmentForm.driverId)
+          && !selectedDriver.vehicleId
+        )
+        || (
+          assigningTrip.driverId === assignmentForm.driverId
+          && assigningTrip.vehicleId === assignmentForm.vehicleId
+          && (!selectedDriver.vehicleId || sameId(selectedDriver.vehicleId, assignmentForm.vehicleId))
+          && (!selectedVehicle.assignedDriverId || sameId(selectedVehicle.assignedDriverId, assignmentForm.driverId))
+        )
+      )
+    ) {
+      alert('Select the vehicle already assigned to this driver.');
+      return;
+    }
+
+    setSavingAssignment(true);
+    try {
+      const res = await fetch('/api/trip', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          _id: assigningTrip.id,
+          driverId: assignmentForm.driverId,
+          vehicleId: assignmentForm.vehicleId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not assign driver');
+      if (!data.trip) throw new Error('Trip assignment response was empty');
+      const [updatedTrip] = mapTrips([data.trip]);
+      setTrips((current) => current.map((trip) =>
+        trip.id === assigningTrip.id ? updatedTrip : trip,
+      ));
+      setAssigningTrip(null);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Could not assign driver');
+    } finally {
+      setSavingAssignment(false);
+    }
+  };
 
   
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#F8F9FA' }}>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold mb-1" style={{ color: '#1A2332' }}>Trip Management</h1>
           <p style={{ color: '#5A6C7D' }}>Create and manage trips</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex max-w-full flex-wrap gap-3">
           <button
             onClick={() => exportToExcel(
               'Trips', 'Trips',
               ['Trip ID','Customer Name','Customer Phone','Driver','Vehicle No','Vehicle Model','From','To','Total KM','Waiting (min)','Total Cost (₹)','Status','Date'],
-              trips.map(t => [t.id, t.customer.name, t.customer.phone, t.driver.name,
+              trips.map(t => [t.tripNumber ?? '', t.customer.name, t.customer.phone, t.driver.name,
                 t.car.carNumber, t.car.model, t.fromLocation, t.toLocation,
                 t.totalKm, t.waitingTime, t.totalCost, t.status,
                 new Date(t.createdAt).toLocaleDateString('en-IN')])
@@ -368,20 +529,37 @@ if (!driver) {
         {trips.map(trip => (
           <div key={trip.id} className="bg-white rounded-xl shadow-sm hover:shadow-md transition-all" style={{ border: '1px solid #E5E7EB' }}>
             <div className="p-6">
-              <div className="flex items-start justify-between mb-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-full flex items-center justify-center text-white text-xl font-bold" style={{ background: 'linear-gradient(135deg, #2563EB 0%, #1E40AF 100%)' }}>
-                    <Navigation className="w-8 h-8" />
+              <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
+                <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                  <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex shrink-0 items-center justify-center text-white text-xl font-bold" style={{ background: 'linear-gradient(135deg, #2563EB 0%, #1E40AF 100%)' }}>
+                    <Navigation className="w-6 h-6 sm:w-8 sm:h-8" />
                   </div>
-                  <div>
-                    <h3 className="text-lg font-bold" style={{ color: '#1A2332' }}>Trip #{trip.id}</h3>
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold" style={{ color: '#1A2332' }}>
+                      {trip.tripNumber ? `Trip #${trip.tripNumber}` : 'Trip Details'}
+                    </h3>
                     <p className="text-sm" style={{ color: '#5A6C7D' }}>{new Date(trip.createdAt).toLocaleString('en-IN')}</p>
                     <span className={`inline-block mt-2 text-xs font-medium px-3 py-1 rounded-full ${trip.status === 'active' ? 'bg-yellow-100 text-yellow-700' : 'bg-green-100 text-green-700'}`}>
                       {trip.status.toUpperCase()}
                     </span>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex max-w-full flex-wrap gap-2">
+                  <Link
+                    href={`/Dashboard/Trip/Report/${trip.id}`}
+                    className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                  >
+                    <FileText className="w-4 h-4" />
+                    Report
+                  </Link>
+                  {trip.canAssign && (
+                    <button
+                      onClick={() => openAssignment(trip)}
+                      className="rounded-lg border border-blue-600 px-4 py-2 font-medium text-blue-700 hover:bg-blue-50"
+                    >
+                      {trip.driverId && trip.vehicleId ? 'Reassign' : 'Assign driver'}
+                    </button>
+                  )}
                   {trip.status === 'active' && (
                     <button onClick={() => handleCompleteTrip(trip.id)} className="px-4 py-2 rounded-lg font-medium text-white transition-all" style={{ background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)' }}>
                       Complete
@@ -426,7 +604,7 @@ if (!driver) {
                   <p className="text-xs mb-2 font-medium" style={{ color: '#9CA3AF' }}>DRIVER</p>
                   <div className="flex items-center gap-2">
                     <User className="w-4 h-4" style={{ color: '#5A6C7D' }} />
-                    <p className="font-medium" style={{ color: '#1A2332' }}>{trip.driver.name}</p>
+                    <p className="font-medium" style={{ color: '#1A2332' }}>{tripDriverName(trip)}</p>
                   </div>
                 </div>
               </div>
@@ -748,6 +926,111 @@ if (!driver) {
               </button>
               <button onClick={handleSubmit} className="flex-1 px-4 py-2.5 rounded-lg text-white font-medium" style={{ background: 'linear-gradient(135deg, #2563EB 0%, #1E40AF 100%)' }}>
                 {editingTrip ? 'Save Changes' : 'Create Trip'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {assigningTrip && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b px-6 py-4">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Assign driver</h2>
+                <p className="text-sm text-gray-500">Trip #{assigningTrip.id}</p>
+              </div>
+              <button
+                onClick={() => setAssigningTrip(null)}
+                disabled={savingAssignment}
+                className="rounded-lg p-1 hover:bg-gray-100"
+              >
+                <X className="h-5 w-5 text-gray-500" />
+              </button>
+            </div>
+            <div className="space-y-4 px-6 py-5">
+              <label className="block text-sm font-medium text-gray-700">
+                Vehicle
+                <select
+                  value={assignmentForm.vehicleId}
+                  onChange={(e) => {
+                    const vehicleId = e.target.value;
+                    const vehicle = cars.find((car) => car._id?.toString() === vehicleId);
+                    const driver = vehicle ? assignedDriverForVehicle(vehicle)
+                      || (assigningTrip && sameId(assigningTrip.vehicleId, vehicleId)
+                        ? drivers.find((item) => sameId(item._id, assigningTrip.driverId))
+                        : undefined) : undefined;
+                    setAssignmentForm((current) => ({
+                      ...current,
+                      vehicleId,
+                      driverId: driver?._id?.toString() || '',
+                    }));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5"
+                >
+                  <option value="">Select vehicle</option>
+                  {assignmentCars.map((car) => {
+                    const driver = assignedDriverForVehicle(car)
+                      || (assigningTrip && sameId(car._id, assigningTrip.vehicleId)
+                        ? drivers.find((item) => sameId(item._id, assignmentForm.driverId))
+                        : undefined);
+                    return (
+                      <option key={car._id?.toString()} value={car._id?.toString()}>
+                        {car.plate || car.name} · {car.model}
+                        {driver ? ` — Driver: ${driver.name}` : ' — No driver assigned'}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <label className="block text-sm font-medium text-gray-700">
+                Driver
+                <select
+                  value={assignmentForm.driverId}
+                  onChange={(e) => {
+                    const driverId = e.target.value;
+                    const driver = drivers.find((item) => item._id?.toString() === driverId);
+                    const vehicle = driver ? assignedVehicleForDriver(driver)
+                      || (assigningTrip && sameId(assigningTrip.driverId, driverId)
+                        ? cars.find((car) => sameId(car._id, assigningTrip.vehicleId))
+                        : undefined) : undefined;
+                    setAssignmentForm((current) => ({
+                      ...current,
+                      driverId,
+                      vehicleId: vehicle?._id?.toString() || '',
+                    }));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5"
+                >
+                  <option value="">Select driver</option>
+                  {assignmentDrivers.map((driver) => {
+                    const vehicle = assignedVehicleForDriver(driver);
+                    return (
+                      <option key={driver._id?.toString()} value={driver._id?.toString()}>
+                        {driver.name}{vehicle ? ` — Vehicle: ${vehicle.plate || vehicle.name}` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <p className="text-xs text-gray-500">
+                A vehicle&apos;s currently assigned driver is shown above and selected automatically.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t px-6 py-4">
+              <button
+                onClick={() => setAssigningTrip(null)}
+                disabled={savingAssignment}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={saveAssignment}
+                disabled={savingAssignment || !assignmentForm.driverId || !assignmentForm.vehicleId}
+                className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              >
+                {savingAssignment ? 'Saving…' : 'Save assignment'}
               </button>
             </div>
           </div>

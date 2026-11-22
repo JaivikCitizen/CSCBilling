@@ -51,6 +51,7 @@ export default function DriverEditor({
     phone: driver.phone ?? '',
     email: driver.email ?? '',
     license: driver.license ?? '',
+    password: '',
     company: driver.company ?? '',
     status: driver.status ?? 'offline',
     address: driver.address ?? '',
@@ -80,6 +81,10 @@ export default function DriverEditor({
 
   async function save() {
     if (!form.name.trim()) { setError('A name is required'); return; }
+    if (form.password && form.password.trim().length < 6) {
+      setError('Password must be at least 6 characters');
+      return;
+    }
     setSaving(true); setError(null);
     try {
       const res = await fetch(`/api/driver/${driver._id}`, {
@@ -125,6 +130,17 @@ export default function DriverEditor({
           <Field label="Phone"><Input value={form.phone} onChange={set('phone')} placeholder="98765 43210" /></Field>
           <Field label="Email"><Input type="email" value={form.email} onChange={set('email')} /></Field>
           <Field label="Licence number"><Input value={form.license} onChange={set('license')} placeholder="BR-01-2020-1234567" /></Field>
+          <Field
+            label="New login password (optional)"
+            hint="Leave blank to keep the current password. Minimum 6 characters."
+          >
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={form.password}
+              onChange={set('password')}
+            />
+          </Field>
           <Field label="Blood group"><Input value={form.bloodGroup} onChange={set('bloodGroup')} placeholder="O+" /></Field>
           <Field label="Emergency contact"><Input value={form.emergencyContact} onChange={set('emergencyContact')} /></Field>
           <Field label="Address"><Input value={form.address} onChange={set('address')} /></Field>

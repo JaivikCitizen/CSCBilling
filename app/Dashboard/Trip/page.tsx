@@ -230,6 +230,21 @@ export default function DynamicTripsPage() {
     setShowModal(true);
   };
 
+  useEffect(() => {
+    if (loading) return;
+
+    const url = new URL(window.location.href);
+    const editId = url.searchParams.get('edit');
+    if (!editId) return;
+
+    const trip = trips.find((item) => item._id === editId);
+    if (!trip) return;
+
+    handleEditTrip(trip);
+    url.searchParams.delete('edit');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [loading, trips, customers, vehicles, drivers]);
+
   const toggleService = (serviceId: string) => {
     setFormData(prev => ({
       ...prev,

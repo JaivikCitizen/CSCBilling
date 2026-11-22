@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Types } from 'mongoose';
 import { connectDB } from '@/lib/mongodb';
 import Trip from '@/models/Trip';
+import Driver from '@/models/Driver';
 import { requireSession } from '@/lib/apiAuth';
 
 export const dynamic = 'force-dynamic';
@@ -69,6 +70,16 @@ export async function GET(req: NextRequest) {
       .limit(200)
       .lean<Array<Record<string, any>>>();
 
+    const driverIds = [...new Set(docs
+      .map((trip) => String(trip.driver?.driverId ?? ''))
+      .filter((id) => Types.ObjectId.isValid(id)))];
+    const driverDocs = driverIds.length
+      ? await Driver.find({ _id: { $in: driverIds } }).select('name aliases').lean()
+      : [];
+    const driversById = new Map(
+      driverDocs.map((driver) => [String(driver._id), driver]),
+    );
+
     const rides = docs.map((t) => ({
       id: String(t._id),
       customer_name: t.customer?.name ?? '—',
@@ -83,6 +94,12 @@ export async function GET(req: NextRequest) {
       status: TO_PAGE_STATUS[t.status] ?? 'pending',
       is_scheduled: t.status === 'pending' || t.status === 'accepted',
       driver_id: t.driver?.driverId ? String(t.driver.driverId) : null,
+      driver_name: t.driver?.driverId
+        ? driversById.get(String(t.driver.driverId))?.name ?? t.driver?.name ?? null
+        : t.driver?.name ?? null,
+      driver_aliases: t.driver?.driverId
+        ? driversById.get(String(t.driver.driverId))?.aliases ?? []
+        : [],
       distance_km: t.distanceKm ?? t.odometer?.totalKm ?? t.route?.estimatedKm ?? null,
       final_fare: t.charges?.totalFare ?? null,
       estimated_fare: t.pricing?.estimatedFare ?? null,

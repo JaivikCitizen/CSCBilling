@@ -24,6 +24,7 @@ import {
 interface SidebarProps {
   sidebarOpen: boolean;
   user?: { admin_full_name: string; role: string; admin_email: string };
+  onNavigate?: () => void;
 }
 
 const menuItems = [
@@ -44,7 +45,7 @@ const menuItems = [
   { label: 'Reports', href: '/Dashboard/Trip/Report', icon: BarChart2 },
 ];
 
-export default function Sidebar({ sidebarOpen }: SidebarProps) {
+export default function Sidebar({ sidebarOpen, onNavigate }: SidebarProps) {
   const pathname = usePathname();
 
   const isActive = (href: string) => {
@@ -54,8 +55,8 @@ export default function Sidebar({ sidebarOpen }: SidebarProps) {
 
   return (
     <aside
-      className={`fixed left-0 top-0 h-screen bg-white transition-all duration-300 z-40
-        ${sidebarOpen ? 'w-52' : 'w-16'}
+      className={`fixed left-0 top-16 bottom-0 h-[calc(100dvh-4rem)] bg-white transition-all duration-300 z-40 shadow-xl md:top-0 md:h-screen md:shadow-none
+        ${sidebarOpen ? 'w-52 translate-x-0' : 'w-52 -translate-x-full md:w-16 md:translate-x-0'}
       `}
       style={{ borderRight: '1px solid #b1b7bd' }}
     >
@@ -66,13 +67,13 @@ export default function Sidebar({ sidebarOpen }: SidebarProps) {
         offset keeps the scroll area inside the viewport, and the bottom padding
         stops the last item hiding under the edge.
       */}
-      <div className="pt-20 px-2 pb-8 space-y-0.5 h-full overflow-y-auto">
+      <div className="pt-4 md:pt-20 px-2 pb-8 space-y-0.5 h-full overflow-y-auto">
         {menuItems.map((item) => {
           const active = isActive(item.href);
           const Icon = item.icon;
 
           return (
-            <Link key={item.href} href={item.href}>
+            <Link key={item.href} href={item.href} onClick={onNavigate}>
               <div
                 className={`flex items-center py-2.5 rounded-lg transition-all duration-200
                   ${sidebarOpen ? 'px-3 gap-3 justify-start' : 'px-2 justify-center'}
@@ -100,6 +101,7 @@ export default function Sidebar({ sidebarOpen }: SidebarProps) {
         {/* Logout */}
         <div className="pt-4 mt-4 border-t border-gray-200">
           <button
+            type="button"
             onClick={async () => {
               try {
                 await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });

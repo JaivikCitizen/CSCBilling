@@ -1,10 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, RefreshCw, TrendingUp, Fuel, Receipt, Wallet, Plus, X, Download, Pencil, Trash2,
+  Import,
 } from 'lucide-react';
 import { exportSettlements } from '@/lib/bookExports';
+import { getSettlementSheetNames, importSettlements } from '@/lib/importSettlements';
 
 /**
  * The daily book — the register the office used to keep in Excel, one row per
@@ -92,6 +94,11 @@ export default function DailyBookPage() {
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Settlement | null>(null);
+  const [importing, setImporting] = useState(false);
+  const importInput = useRef<HTMLInputElement>(null);
+  const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
+  const [importSheets, setImportSheets] = useState<string[]>([]);
+  const [selectedImportSheet, setSelectedImportSheet] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -143,6 +150,62 @@ export default function DailyBookPage() {
     load();
   }
 
+  async function saveImport(file: File, sheetName: string) {
+    const result = await importSettlements(file, drivers, sheetName);
+    const latestMonth = result.months[result.months.length - 1];
+    if (!latestMonth || latestMonth === month) await load();
+    else setMonth(latestMonth);
+    const skipped = result.skipped
+      ? `\nSkipped ${result.skipped} unmatched/ambiguous row(s): ${result.skippedNames.join(', ')}`
+      : '';
+    const monthNotice = latestMonth && latestMonth !== month
+      ? `\nShowing imported data for ${latestMonth}; use the month filter for other months.`
+      : '';
+    if (result.failures.length) {
+      alert(`Imported/updated ${result.imported} of ${result.total} matched duties.${monthNotice}${skipped}\n\n${result.failures.join('\n')}`);
+    } else {
+      alert(`Imported/updated ${result.imported} of ${result.total} matched duties.${monthNotice}${skipped}\n\nRe-importing the same driver/date updates the existing duty.`);
+    }
+  }
+
+  async function handleImport(file?: File) {
+    if (!file) return;
+    setImporting(true);
+    setError(null);
+    try {
+      const sheets = await getSettlementSheetNames(file);
+      if (!sheets.length) throw new Error('No worksheets were found in this workbook.');
+      if (sheets.length > 1) {
+        setPendingImportFile(file);
+        setImportSheets(sheets);
+        setSelectedImportSheet(sheets[0]);
+      } else {
+        await saveImport(file, sheets[0]);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImporting(false);
+      if (importInput.current) importInput.current.value = '';
+    }
+  }
+
+  async function confirmImportSheet() {
+    if (!pendingImportFile || !selectedImportSheet) return;
+    setImporting(true);
+    setError(null);
+    try {
+      await saveImport(pendingImportFile, selectedImportSheet);
+      setPendingImportFile(null);
+      setImportSheets([]);
+      setSelectedImportSheet('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImporting(false);
+    }
+  }
+
   const flaggedCount = rows.filter((r) => r.discrepancy).length;
 
   // Names the file after the filters in force, so two exports never collide.
@@ -154,14 +217,29 @@ export default function DailyBookPage() {
 
   return (
     <div className="pb-16">
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Daily Book</h1>
           <p className="text-sm text-gray-500 mt-1">
             Driver takings and expenses, one row per duty.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
+          <input
+            ref={importInput}
+            type="file"
+            accept=".xlsx,.xlsm"
+            className="hidden"
+            onChange={(e) => handleImport(e.target.files?.[0])}
+          />
+          <button
+            onClick={() => importInput.current?.click()}
+            disabled={importing || !drivers.length}
+            title="Import duties from an Excel workbook"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-300 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+          >
+            <Import className="w-4 h-4" /> {importing ? 'Importing…' : 'Import'}
+          </button>
           <button
             onClick={() => exportSettlements(rows, exportLabel)}
             disabled={!rows.length}
@@ -367,6 +445,47 @@ export default function DailyBookPage() {
           onClose={() => setShowForm(false)}
           onSaved={() => { setShowForm(false); load(); }}
         />
+      )}
+
+      {pendingImportFile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-semibold text-gray-900">Choose worksheet</h2>
+            <p className="mt-1 text-sm text-gray-500">
+              This workbook has multiple tabs. Import only the tab containing the daily register.
+            </p>
+            <p className="mt-3 truncate text-xs text-gray-400" title={pendingImportFile.name}>
+              {pendingImportFile.name}
+            </p>
+            <select
+              value={selectedImportSheet}
+              onChange={(e) => setSelectedImportSheet(e.target.value)}
+              className="mt-4 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+            >
+              {importSheets.map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}
+            </select>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => {
+                  setPendingImportFile(null);
+                  setImportSheets([]);
+                  setSelectedImportSheet('');
+                }}
+                disabled={importing}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmImportSheet}
+                disabled={importing || !selectedImportSheet}
+                className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              >
+                {importing ? 'Importing…' : 'Import worksheet'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

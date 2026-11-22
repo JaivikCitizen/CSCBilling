@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import Vehicle from '@/models/Vehicle';
+import Driver from '@/models/Driver';
 import { connectDB } from '@/lib/mongodb';
 import FuelLog from '@/models/FuelLog';
 import Repair from '@/models/Repair';
@@ -28,7 +29,25 @@ export async function GET(req: NextRequest, context: Context) {
       return NextResponse.json({ error: 'Vehicle not found' }, { status: 404 });
     }
 
-    return NextResponse.json(vehicle);
+    // Older assignments may only be recorded on Driver.vehicleId. Resolve
+    // that side as well so the vehicle detail page shows the current driver.
+    let linkedDriver = await Driver.findOne({ vehicleId: vehicle._id })
+      .select('name vehicleId')
+      .lean();
+    if (!linkedDriver && vehicle.assignedDriverId) {
+      const candidate = await Driver.findById(vehicle.assignedDriverId)
+        .select('name vehicleId')
+        .lean();
+      if (!candidate?.vehicleId || String(candidate.vehicleId) === String(vehicle._id)) {
+        linkedDriver = candidate;
+      }
+    }
+
+    return NextResponse.json({
+      ...vehicle,
+      assignedDriverId: linkedDriver?._id ?? vehicle.assignedDriverId,
+      assignedDriverName: linkedDriver?.name ?? vehicle.assignedDriverName,
+    });
   } catch (error) {
     console.error('Error fetching vehicle:', error);
     return NextResponse.json({ error: 'Server error' }, { status: 500 });
@@ -45,6 +64,13 @@ export async function PATCH(req: NextRequest, context: Context) {
 
     const body = await req.json();
 
+    if (body.assignedDriverId !== undefined || body.assignedDriverName !== undefined) {
+      return NextResponse.json(
+        { error: 'Use the driver vehicle-assignment endpoint to change assignments.' },
+        { status: 400 },
+      );
+    }
+
     const vehicle = await Vehicle.findById(id);
     if (!vehicle) return NextResponse.json({ error: 'Vehicle not found' }, { status: 404 });
 
@@ -59,7 +85,6 @@ export async function PATCH(req: NextRequest, context: Context) {
       'mileage', 'shortCode',
       'insurance', 'pollution', 'fitness', 'rcNumber',
       'currentOdometer',
-      'assignedDriverId', 'assignedDriverName',
       'maintenanceRecords',
       'photoUrl', 'rcDocUrls', 'insuranceDocUrls',
       'pollutionDocUrls', 'fitnessDocUrls', 'permitDocUrls',

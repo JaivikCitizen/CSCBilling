@@ -17,6 +17,8 @@ interface Ride {
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
   is_scheduled: boolean | null;
   driver_id: string | null;
+  driver_name: string | null;
+  driver_aliases: string[];
   distance_km: number | null;
   final_fare: number | null;
   estimated_fare: number | null;
@@ -146,7 +148,18 @@ export default function RidesPage() {
                     ₹{(r.final_fare ?? r.estimated_fare ?? 0).toLocaleString('en-IN')}
                   </td>
                   <td className="px-4 py-3 text-xs">
-                    {r.driver_id ? <span className="font-mono text-gray-600">{r.driver_id.slice(0, 8)}…</span> : <span className="text-gray-400">unassigned</span>}
+                    {r.driver_name ? (
+                      <div>
+                        <div className="font-medium text-gray-700">{r.driver_name}</div>
+                        {r.driver_aliases.length > 0 && (
+                          <div className="mt-0.5 text-gray-400">
+                            Also: {r.driver_aliases.join(', ')}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-gray-400">unassigned</span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-bold uppercase ${STATUS_STYLES[r.status]}`}>{r.status}</span>

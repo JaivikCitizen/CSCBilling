@@ -41,6 +41,7 @@ export default function VehiclesPage() {
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [popup, setPopup] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -70,6 +71,12 @@ export default function VehiclesPage() {
     fetchVehicles();
   }, []);
 
+  useEffect(() => {
+    if (!popup) return;
+    const timer = window.setTimeout(() => setPopup(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [popup]);
+
   const fetchVehicles = async () => {
     try {
       const res = await fetch('/api/vehicle', {
@@ -82,7 +89,7 @@ export default function VehiclesPage() {
       setVehicles(data);
     } catch (error) {
       console.error('Error fetching vehicles:', error);
-      alert('Failed to load vehicles');
+      setPopup({ message: 'Failed to load vehicles', type: 'error' });
     }
   };
 
@@ -189,7 +196,7 @@ export default function VehiclesPage() {
        * the console could not be used to fill in the very rows that needed it.
        */
       if (!formData.name || !formData.plate || !formData.model || !formData.rcNumber) {
-        alert('Name, plate, model and RC number are required');
+        setPopup({ message: 'Name, plate, model and RC number are required', type: 'error' });
         return;
       }
 
@@ -247,10 +254,10 @@ export default function VehiclesPage() {
       });
       
       fetchVehicles();
-      alert('Vehicle saved successfully!');
+      setPopup({ message: 'Vehicle saved successfully!', type: 'success' });
     } catch (err: any) {
       console.error('Error saving vehicle:', err.message);
-      alert(`Error: ${err.message}`);
+      setPopup({ message: `Error: ${err.message}`, type: 'error' });
     }
   };
 
@@ -264,7 +271,10 @@ export default function VehiclesPage() {
     if (!vehicleToDelete) return;
 
     if (deleteConfirmName !== vehicleToDelete.plate) {
-      alert('Plate number does not match. Please enter the exact plate number to confirm deletion.');
+      setPopup({
+        message: 'Plate number does not match. Please enter the exact plate number to confirm deletion.',
+        type: 'error',
+      });
       return;
     }
 
@@ -282,10 +292,13 @@ export default function VehiclesPage() {
       setVehicleToDelete(null);
       setDeleteConfirmName('');
       fetchVehicles();
-      alert('Vehicle deleted successfully!');
+      setPopup({ message: 'Vehicle deleted successfully!', type: 'success' });
     } catch (error) {
       console.error('Error deleting vehicle:', error);
-      alert(error instanceof Error ? error.message : 'Failed to delete vehicle');
+      setPopup({
+        message: error instanceof Error ? error.message : 'Failed to delete vehicle',
+        type: 'error',
+      });
     }
   };
 
@@ -313,12 +326,30 @@ export default function VehiclesPage() {
 
   return (
     <div className="min-h-screen p-6" style={{ backgroundColor: '#F8F9FA' }}>
-      <div className="mb-6 flex items-center justify-between">
+      {popup && (
+        <div
+          role={popup.type === 'error' ? 'alert' : 'status'}
+          className={`fixed right-5 top-5 z-[100] flex max-w-md items-start gap-3 rounded-xl border p-4 shadow-lg ${
+            popup.type === 'success'
+              ? 'border-green-200 bg-white text-green-800'
+              : 'border-red-200 bg-white text-red-800'
+          }`}
+        >
+          {popup.type === 'success'
+            ? <CheckCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            : <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />}
+          <p className="flex-1 text-sm font-medium">{popup.message}</p>
+          <button onClick={() => setPopup(null)} aria-label="Close notification">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold mb-1" style={{ color: '#1A2332' }}>Fleet Management</h1>
           <p style={{ color: '#5A6C7D' }}>Manage your vehicle fleet</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex max-w-full flex-wrap gap-3">
           <button
             onClick={() => exportToExcel(
               'Vehicles', 'Fleet',
@@ -364,19 +395,19 @@ export default function VehiclesPage() {
       </div>
 
       <div className="bg-white rounded-xl shadow-sm mb-6 p-6" style={{ border: '1px solid #E5E7EB' }}>
-        <div className="flex gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
           <input
             type="text"
             placeholder="Search vehicles by name, plate, model, or RC..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="flex-1 px-4 py-3 rounded-lg"
+            className="w-full min-w-0 flex-1 px-4 py-3 rounded-lg"
             style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
           />
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="px-4 py-3 rounded-lg"
+            className="w-full px-4 py-3 rounded-lg sm:w-auto"
             style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
           >
             <option value="all">All Status</option>

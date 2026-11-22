@@ -28,8 +28,13 @@ interface InvoiceData {
   dropoff: string;
   distanceKm: number;
   ratePerKm: number;
+  distanceCost?: number;
   standbyMinutes?: number;
+  waitingCost?: number;
   discount?: number;
+  subtotal?: number;
+  taxAmount?: number;
+  totalFare?: number;
   gstRate?: number;               // total GST %, e.g. 5
   vehicle?: { model: string; number: string };
   driverName?: string;
@@ -43,21 +48,26 @@ interface InvoiceData {
 
 export function TripInvoice({ data }: { data: InvoiceData }) {
   /* ---- Calculations ---- */
-  const distanceAmount  = data.distanceKm * data.ratePerKm;
-  const standbyCharges  = (data.standbyMinutes || 0) * 2;
   const servicesCost    = (data.additionalServices || []).reduce((s, a) => s + (a.price || 0), 0);
-  const subtotal        = distanceAmount + standbyCharges + servicesCost;
-  const discountAmount  = data.discount ? (subtotal * data.discount) / 100 : 0;
+  const standbyCharges  = data.waitingCost ?? (data.standbyMinutes || 0) * 2;
+  const hasStoredFare   = typeof data.totalFare === 'number' && Number.isFinite(data.totalFare) && data.totalFare > 0;
+  const hasItemizedCosts = (data.distanceCost ?? 0) > 0 || standbyCharges > 0 || servicesCost > 0;
+  const flatFare        = hasStoredFare && !hasItemizedCosts;
+  const subtotal        = data.subtotal ?? (flatFare ? data.totalFare! : (data.distanceCost ?? data.distanceKm * data.ratePerKm) + standbyCharges + servicesCost);
+  const distanceAmount  = flatFare
+    ? subtotal
+    : data.distanceCost ?? (hasStoredFare ? Math.max(0, subtotal - standbyCharges - servicesCost) : data.distanceKm * data.ratePerKm);
+  const discountAmount  = flatFare ? 0 : data.discount ? (subtotal * data.discount) / 100 : 0;
   const afterDiscount   = subtotal - discountAmount;
 
   /* GST: split 5% into CGST 2.5% + SGST 2.5% (intrastate) */
   const gstRate  = data.gstRate || 0;
   const cgstRate = gstRate / 2;
   const sgstRate = gstRate / 2;
-  const cgstAmt  = (afterDiscount * cgstRate) / 100;
-  const sgstAmt  = (afterDiscount * sgstRate) / 100;
-  const totalGst = cgstAmt + sgstAmt;
-  const grandTotal = afterDiscount + totalGst;
+  const cgstAmt  = data.taxAmount != null ? data.taxAmount / 2 : (afterDiscount * cgstRate) / 100;
+  const sgstAmt  = data.taxAmount != null ? data.taxAmount / 2 : (afterDiscount * sgstRate) / 100;
+  const totalGst = data.taxAmount ?? cgstAmt + sgstAmt;
+  const grandTotal = hasStoredFare ? data.totalFare! : afterDiscount + totalGst;
 
   const fmt = (n: number) =>
     '₹' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -170,8 +180,14 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
             <div style={{ fontWeight: '600', marginTop: '3px' }}>{data.dropoff}</div>
           </div>
         </div>
+        {data.distanceKm > 0 && (
+          <div style={{ marginTop: '-12px', marginBottom: '20px', fontSize: '11px', color: '#6B7280' }}>
+            Distance: {data.distanceKm} km
+          </div>
+        )}
 
         {/* ===== CHARGES TABLE ===== */}
+        <div className="invoice-table-scroll">
         <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '20px' }}>
           <thead>
             <tr style={{ background: 'linear-gradient(135deg, #1E40AF, #2563EB)', color: '#fff' }}>
@@ -187,10 +203,10 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
             {/* Distance */}
             <tr style={{ background: '#fff', borderBottom: '1px solid #F3F4F6' }}>
               <td style={{ padding: '10px 12px', fontSize: '12px' }}>{nextRow()}</td>
-              <td style={{ padding: '10px 12px', fontSize: '12px' }}>Distance Travel</td>
+              <td style={{ padding: '10px 12px', fontSize: '12px' }}>{flatFare ? 'Trip Fare' : 'Distance Travel'}</td>
               <td style={{ padding: '10px 12px', fontSize: '12px', color: '#6B7280' }}>996421</td>
-              <td style={{ padding: '10px 12px', textAlign: 'center', fontSize: '12px' }}>{data.distanceKm} km</td>
-              <td style={{ padding: '10px 12px', textAlign: 'center', fontSize: '12px' }}>₹{data.ratePerKm}/km</td>
+              <td style={{ padding: '10px 12px', textAlign: 'center', fontSize: '12px' }}>{flatFare ? '1 trip' : `${data.distanceKm} km`}</td>
+              <td style={{ padding: '10px 12px', textAlign: 'center', fontSize: '12px' }}>{flatFare ? fmt(subtotal) : `₹${data.ratePerKm}/km`}</td>
               <td style={{ padding: '10px 12px', textAlign: 'right', fontSize: '12px', fontWeight: '600' }}>{fmt(distanceAmount)}</td>
             </tr>
 
@@ -283,6 +299,7 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
             </tr>
           </tbody>
         </table>
+        </div>
 
         {/* ===== GST SUMMARY BOX ===== */}
         {gstRate > 0 && (
@@ -290,6 +307,7 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
             <div style={{ fontWeight: 'bold', fontSize: '11px', color: '#1E40AF', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '10px' }}>
               GST Summary
             </div>
+            <div className="invoice-table-scroll">
             <table style={{ width: '100%', fontSize: '11px', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: '#DBEAFE' }}>
@@ -312,6 +330,7 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
                 </tr>
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
