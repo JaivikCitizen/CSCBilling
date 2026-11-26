@@ -60,9 +60,48 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json()
+    const totalFare = Number(body.charges?.totalFare ?? body.fare) || 0
+    const paymentInput = body.payment || {}
+    const paymentMethod = paymentInput.method || body.paymentMethod || "cash"
+    const paymentStatus = paymentInput.status || "pending"
+    const onlineMethod = paymentInput.onlineMethod || (
+      ["upi", "card", "wallet"].includes(paymentMethod) ? paymentMethod : undefined
+    )
+    let cashAmount = Number(paymentInput.cashAmount) || 0
+    let onlineAmount = Number(paymentInput.onlineAmount) || 0
+
+    if (
+      !["cash", "upi", "card", "wallet", "mixed"].includes(paymentMethod)
+      || !["pending", "paid"].includes(paymentStatus)
+      || (paymentMethod !== "cash" && !["upi", "card", "wallet"].includes(onlineMethod))
+    ) {
+      return NextResponse.json({ error: "Invalid payment status or method" }, { status: 400 })
+    }
+
+    if (paymentStatus === "paid") {
+      if (paymentMethod === "cash") {
+        cashAmount = totalFare
+        onlineAmount = 0
+      } else if (paymentMethod !== "mixed") {
+        cashAmount = 0
+        onlineAmount = totalFare
+      } else if (
+        cashAmount <= 0
+        || onlineAmount <= 0
+        || Math.abs(cashAmount + onlineAmount - totalFare) > 0.01
+      ) {
+        return NextResponse.json({ error: "Cash and online amounts must add up to the trip total" }, { status: 400 })
+      }
+    } else {
+      cashAmount = 0
+      onlineAmount = 0
+    }
 
     /* --- Customer lookup or create --- */
-    let customer = await Customer.findOne({ phone: body.customer?.phone })
+    const customerId = body.customer?.id
+    let customer = customerId && Types.ObjectId.isValid(String(customerId))
+      ? await Customer.findById(customerId)
+      : await Customer.findOne({ phone: body.customer?.phone })
     if (!customer) {
       customer = await Customer.create({
         name: body.customer?.name || "Guest",
@@ -106,26 +145,30 @@ export async function POST(req: Request) {
         dropoff: body.route?.dropoff || body.toLocation || "",
       },
       timing: {
-        tripDate: body.tripDate || new Date(),
-        startTime: body.tripTime || new Date().toLocaleTimeString("en-IN"),
+        tripDate: body.timing?.tripDate || body.tripDate || new Date(),
+        startTime: body.timing?.startTime || body.tripTime || new Date().toLocaleTimeString("en-IN"),
+        endTime: body.timing?.endTime || undefined,
       },
       odometer: {
-        start: body.startOdometer || 0,
-        end: body.endOdometer || 0,
-        totalKm: body.totalKm || 0,
+        start: Number(body.odometer?.start ?? body.startOdometer) || 0,
+        end: Number(body.odometer?.end ?? body.endOdometer) || 0,
+        totalKm: Number(body.odometer?.totalKm ?? body.totalKm) || 0,
       },
       charges: {
-        costPerKm: 20,
-        distanceCost: body.distanceCost || 0,
-        waitingMinutes: Number(body.waitingTime) || 0,
-        waitingCost: body.waitingCost || 0,
-        additionalServices: body.additionalServices || [],
-        subtotal: body.fare || 0,
-        totalFare: body.fare || 0,
+        costPerKm: Number(body.charges?.costPerKm) || 20,
+        distanceCost: Number(body.charges?.distanceCost ?? body.distanceCost) || 0,
+        waitingMinutes: Number(body.charges?.waitingMinutes ?? body.waitingTime) || 0,
+        waitingCost: Number(body.charges?.waitingCost ?? body.waitingCost) || 0,
+        additionalServices: body.charges?.additionalServices || body.additionalServices || [],
+        subtotal: Number(body.charges?.subtotal ?? body.fare) || 0,
+        totalFare: Number(body.charges?.totalFare ?? body.fare) || 0,
       },
       payment: {
-        method: body.paymentMethod || "cash",
-        status: "pending",
+        method: paymentMethod,
+        status: paymentStatus,
+        onlineMethod,
+        cashAmount,
+        onlineAmount,
       },
       status: "ongoing",
     })
@@ -271,22 +314,166 @@ export async function PUT(req: Request) {
     await connectDB()
     const body = await req.json()
 
-    if (!body._id) {
-      return NextResponse.json({ error: "Trip ID required" }, { status: 400 })
+    if (!body._id || !Types.ObjectId.isValid(String(body._id))) {
+      return NextResponse.json({ error: "Valid trip ID required" }, { status: 400 })
     }
 
-    const update: any = { status: body.status }
+    const trip = await Trip.findById(body._id)
+    if (!trip) {
+      return NextResponse.json({ error: "Trip not found" }, { status: 404 })
+    }
+
+    const update: Record<string, unknown> = {}
+    if (body.status) update.status = body.status
+    const isFormUpdate = Boolean(body.customer || body.driver || body.vehicle || body.route || body.timing || body.odometer || body.charges)
+
+    if (body.payment) {
+      const paymentMethod = body.payment.method
+      const paymentStatus = body.payment.status
+      const onlineMethod = body.payment.onlineMethod || (
+        ["upi", "card", "wallet"].includes(paymentMethod) ? paymentMethod : undefined
+      )
+      const totalFare = Number(body.charges?.totalFare ?? trip.charges.totalFare) || 0
+      let cashAmount = Number(body.payment.cashAmount) || 0
+      let onlineAmount = Number(body.payment.onlineAmount) || 0
+
+      if (
+        !["cash", "upi", "card", "wallet", "mixed"].includes(paymentMethod)
+        || !["pending", "paid"].includes(paymentStatus)
+        || (paymentMethod !== "cash" && !["upi", "card", "wallet"].includes(onlineMethod))
+      ) {
+        return NextResponse.json({ error: "Invalid payment status or method" }, { status: 400 })
+      }
+
+      if (paymentStatus === "paid") {
+        if (paymentMethod === "cash") {
+          cashAmount = totalFare
+          onlineAmount = 0
+        } else if (paymentMethod !== "mixed") {
+          cashAmount = 0
+          onlineAmount = totalFare
+        } else if (
+          cashAmount <= 0
+          || onlineAmount <= 0
+          || Math.abs(cashAmount + onlineAmount - totalFare) > 0.01
+        ) {
+          return NextResponse.json({ error: "Cash and online amounts must add up to the trip total" }, { status: 400 })
+        }
+      } else {
+        cashAmount = 0
+        onlineAmount = 0
+      }
+
+      Object.assign(update, {
+        "payment.method": paymentMethod,
+        "payment.status": paymentStatus,
+        "payment.onlineMethod": onlineMethod || null,
+        "payment.cashAmount": cashAmount,
+        "payment.onlineAmount": onlineAmount,
+      })
+    }
+
+    let assignedDriverId: Types.ObjectId | null = null
+    let assignedVehicleId: Types.ObjectId | null = null
+    if (isFormUpdate) {
+      const customerId = String(body.customer?.id ?? "")
+      const driverId = String(body.driver?.driverId ?? "")
+      const vehicleId = String(body.vehicle?.vehicleId ?? "")
+      if (
+        !Types.ObjectId.isValid(customerId)
+        || !Types.ObjectId.isValid(driverId)
+        || !Types.ObjectId.isValid(vehicleId)
+      ) {
+        return NextResponse.json({ error: "Valid customer, driver and vehicle are required" }, { status: 400 })
+      }
+
+      const [customer, driver, vehicle] = await Promise.all([
+        Customer.findById(customerId),
+        Driver.findById(driverId),
+        Vehicle.findById(vehicleId),
+      ])
+      if (!customer || !driver || !vehicle) {
+        return NextResponse.json({ error: "Selected customer, driver or vehicle was not found" }, { status: 400 })
+      }
+
+      assignedDriverId = driver._id
+      assignedVehicleId = vehicle._id
+      Object.assign(update, {
+        "customer.id": customer._id,
+        "customer.name": customer.name,
+        "customer.phone": customer.phone,
+        "driver.driverId": driver._id,
+        "driver.name": driver.name,
+        "driver.phone": driver.phone || "",
+        "vehicle.vehicleId": vehicle._id,
+        "vehicle.plate": vehicle.plate,
+        "vehicle.model": vehicle.model,
+        "vehicle.company": vehicle.company || "",
+        "route.pickup": body.route?.pickup || "",
+        "route.dropoff": body.route?.dropoff || "",
+        "timing.tripDate": body.timing?.tripDate,
+        "timing.startTime": body.timing?.startTime,
+        "timing.endTime": body.timing?.endTime || "",
+        "odometer.start": Number(body.odometer?.start) || 0,
+        "odometer.end": Number(body.odometer?.end) || 0,
+        "odometer.totalKm": Number(body.odometer?.totalKm) || 0,
+        "charges.costPerKm": Number(body.charges?.costPerKm) || 20,
+        "charges.distanceCost": Number(body.charges?.distanceCost) || 0,
+        "charges.waitingMinutes": Number(body.charges?.waitingMinutes) || 0,
+        "charges.waitingCost": Number(body.charges?.waitingCost) || 0,
+        "charges.additionalServices": body.charges?.additionalServices || [],
+        "charges.subtotal": Number(body.charges?.subtotal) || 0,
+        "charges.totalFare": Number(body.charges?.totalFare) || 0,
+      })
+    }
 
     // When completing, free up driver and vehicle
     if (body.status === "completed") {
-      const trip = await Trip.findById(body._id)
-      if (trip) {
-        await Driver.findByIdAndUpdate(trip.driver.driverId, { status: "available" })
-        await Vehicle.findByIdAndUpdate(trip.vehicle.vehicleId, { status: "available" })
-      }
+      await Driver.findByIdAndUpdate(trip.driver.driverId, {
+        $set: { status: "available" },
+        ...(trip.status !== "completed" ? { $inc: { trips: 1 } } : {}),
+      })
+      await Vehicle.findByIdAndUpdate(trip.vehicle.vehicleId, { status: "available" })
     }
 
-    const updatedTrip = await Trip.findByIdAndUpdate(body._id, update, { new: true })
+    const updatedTrip = await Trip.findByIdAndUpdate(
+      body._id,
+      { $set: update },
+      { new: true, runValidators: true },
+    )
+    if (!updatedTrip) return NextResponse.json({ error: "Trip not found" }, { status: 404 })
+
+    if (isFormUpdate && body.status !== "completed" && assignedDriverId && assignedVehicleId) {
+      const previousDriverId = String(trip.driver?.driverId ?? "")
+      const previousVehicleId = String(trip.vehicle?.vehicleId ?? "")
+      const releases: Promise<unknown>[] = []
+      if (previousDriverId && previousDriverId !== String(assignedDriverId)) {
+        const stillAssigned = await Trip.exists({
+          _id: { $ne: trip._id },
+          status: { $in: ["pending", "accepted", "ongoing"] },
+          "driver.driverId": trip.driver?.driverId,
+        })
+        if (!stillAssigned) {
+          releases.push(Driver.findByIdAndUpdate(previousDriverId, { status: "available" }).exec())
+        }
+      }
+      if (previousVehicleId && previousVehicleId !== String(assignedVehicleId)) {
+        const stillAssigned = await Trip.exists({
+          _id: { $ne: trip._id },
+          status: { $in: ["pending", "accepted", "ongoing"] },
+          "vehicle.vehicleId": trip.vehicle?.vehicleId,
+        })
+        if (!stillAssigned) {
+          releases.push(Vehicle.findByIdAndUpdate(previousVehicleId, { status: "available" }).exec())
+        }
+      }
+      await Promise.all([
+        Driver.findByIdAndUpdate(assignedDriverId, { status: "on-trip" }),
+        Vehicle.findByIdAndUpdate(assignedVehicleId, { status: "in-use" }),
+        ...releases,
+      ])
+    }
+
     return NextResponse.json(updatedTrip)
   } catch (error) {
     console.error("PUT /api/trip error:", error)

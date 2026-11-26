@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import mongoose from "mongoose"
 import { connectDB } from "@/lib/mongodb"
 import { Customer } from "@/models/Customer"
+import { hashPassword } from "@/lib/auth"
 
 /* =========================
    GET — List Customers
@@ -31,9 +32,10 @@ export async function POST(req: Request) {
   try {
     await connectDB()
     const body = await req.json()
+    const phone = String(body.phone ?? "").replace(/\s+/g, "")
 
     const existing = await Customer.findOne({
-      phone: body.phone,
+      phone,
     })
 
     if (existing) {
@@ -43,18 +45,29 @@ export async function POST(req: Request) {
       )
     }
 
+    const password = String(body.password ?? "")
+    if (password && password.trim().length < 6) {
+      return NextResponse.json(
+        { error: "Password must be at least 6 characters" },
+        { status: 400 }
+      )
+    }
+
     const customer = await Customer.create({
       name: body.name,
-      phone: body.phone,
+      phone,
       email: body.email,
       address: body.address,
       memberId: body.memberId,
       idProof: body.idProof,
       feedback: body.feedback,
       status: body.status || "active",
+      ...(password ? { passwordHash: await hashPassword(password) } : {}),
     })
 
-    return NextResponse.json(customer, { status: 201 })
+    const safeCustomer = customer.toObject()
+    delete safeCustomer.passwordHash
+    return NextResponse.json(safeCustomer, { status: 201 })
   } catch (error) {
     console.error("POST /api/customer error:", error)
     return NextResponse.json(
@@ -79,9 +92,27 @@ export async function PUT(req: Request) {
       )
     }
 
+    const updates = { ...body }
+    delete updates.password
+    delete updates.passwordHash
+    if (body.phone !== undefined) {
+      updates.phone = String(body.phone).replace(/\s+/g, "")
+    }
+
+    const password = String(body.password ?? "")
+    if (password && password.trim().length < 6) {
+      return NextResponse.json(
+        { error: "Password must be at least 6 characters" },
+        { status: 400 }
+      )
+    }
+    if (password) {
+      updates.passwordHash = await hashPassword(password)
+    }
+
     const updatedCustomer = await Customer.findByIdAndUpdate(
       body._id,
-      body,
+      updates,
       { new: true }
     )
 

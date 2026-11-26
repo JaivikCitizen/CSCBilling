@@ -65,6 +65,21 @@ export async function POST(req: Request) {
 
     const companyId = customer.companyId ?? (await resolveCompanyId());
     const scheduledAt = body?.scheduledAt ? new Date(body.scheduledAt) : new Date();
+    const requestedMemberId = String(
+      body?.memberId ?? body?.member_id ?? body?.member?.memberId ?? ''
+    ).trim();
+    const requestedEmployeeId = String(
+      body?.employeeId ?? body?.employee_id ?? body?.employee?.employeeId ?? ''
+    ).trim();
+    const requestedTier = ['public', 'member', 'official'].includes(body?.riderTier)
+      ? body.riderTier
+      : requestedEmployeeId
+        ? 'official'
+        : requestedMemberId
+          ? 'member'
+          : 'public';
+    const memberId = requestedTier === 'member' ? requestedMemberId || customer.memberId || '' : '';
+    const employeeId = requestedTier === 'official' ? requestedEmployeeId || requestedMemberId : '';
 
     const hasPickupFix = Number.isFinite(Number(pickup.lat)) && Number.isFinite(Number(pickup.lng));
     const hasDropFix = Number.isFinite(Number(dropoff.lat)) && Number.isFinite(Number(dropoff.lng));
@@ -75,6 +90,8 @@ export async function POST(req: Request) {
       companyId,
       source: 'app',
       status: 'pending',
+      ...(memberId ? { memberId } : {}),
+      ...(employeeId ? { employeeId } : {}),
       customer: { id: customer._id, name: customer.name, phone: customer.phone },
       route: {
         pickup: pickup.address,
@@ -93,7 +110,9 @@ export async function POST(req: Request) {
       },
       pricing: {
         tripKind: body?.tripKind ?? 'city_one_way',
-        riderTier: ['public', 'member', 'official'].includes(body?.riderTier) ? body.riderTier : 'public',
+        riderTier: requestedTier,
+        ...(memberId ? { memberId } : {}),
+        ...(employeeId ? { employeeId } : {}),
         rateVersion: body?.rateVersion ?? null,
         estimatedFare: Math.max(0, Number(body?.fareEstimate) || 0),
       },

@@ -29,7 +29,7 @@ interface SidebarProps {
 
 const menuItems = [
   { label: 'Dashboard', href: '/Dashboard', icon: LayoutDashboard },
-  { label: 'Trips', href: '/Dashboard/Trip/Booking', icon: Calendar },
+  { label: 'Trips', href: '/Dashboard/Trip', icon: Calendar },
   { label: 'Rides (App)', href: '/Dashboard/Rides', icon: MapPin },
   { label: 'Daily Book', href: '/Dashboard/DailyBook', icon: BookOpen },
   { label: 'Drivers', href: '/Dashboard/Driver', icon: Users },
@@ -49,7 +49,11 @@ export default function Sidebar({ sidebarOpen, onNavigate }: SidebarProps) {
   const pathname = usePathname();
 
   const isActive = (href: string) => {
+    if (pathname.startsWith('/invoice/')) return href === '/Dashboard/Trip';
     if (href === '/Dashboard') return pathname === '/Dashboard';
+    if (href === '/Dashboard/Trip') {
+      return pathname === href || pathname.startsWith('/Dashboard/Trip/Booking');
+    }
     return pathname.startsWith(href);
   };
 

@@ -3,6 +3,7 @@ import Driver from '@/models/Driver';
 import Vehicle from '@/models/Vehicle';
 import { connectDB } from '@/lib/mongodb';
 import { hashPassword } from '@/lib/auth';
+import Trip from '@/models/Trip';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,20 @@ export async function GET(req: NextRequest) {
       // have no `active` field and are still current.
       : { active: { $ne: false } };
     const drivers = await Driver.find(filter).sort({ createdAt: -1 }).lean();
+    const completedTripCounts = drivers.length
+      ? await Trip.aggregate([
+          {
+            $match: {
+              'driver.driverId': { $in: drivers.map((driver) => driver._id) },
+              status: 'completed',
+            },
+          },
+          { $group: { _id: '$driver.driverId', count: { $sum: 1 } } },
+        ])
+      : [];
+    const tripCountsByDriver = new Map(
+      completedTripCounts.map((result) => [String(result._id), result.count]),
+    );
     const vehicleIds = drivers.flatMap((driver) =>
       driver.vehicleId ? [driver.vehicleId] : [],
     );
@@ -46,6 +61,7 @@ export async function GET(req: NextRequest) {
 
         return {
           ...driver,
+          trips: Math.max(Number(driver.trips) || 0, tripCountsByDriver.get(String(driver._id)) || 0),
           vehicleName: vehicle?.name ?? null,
           vehicleModel: vehicle?.model ?? null,
         };

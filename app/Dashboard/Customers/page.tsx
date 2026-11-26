@@ -40,6 +40,7 @@ export default function CustomersPage() {
     name: '',
     phone: '',
     email: '',
+    password: '',
     address: '',
     memberId: '',
     status: 'active' as Customer['status'],
@@ -76,6 +77,7 @@ export default function CustomersPage() {
       name: c.name,
       phone: c.phone,
       email: c.email || '',
+      password: '',
       address: c.address || '',
       memberId: c.memberId || '',
       idProof: c.idProof || '',
@@ -89,25 +91,30 @@ export default function CustomersPage() {
       alert('Name and phone are required');
       return;
     }
+    if ((!editCustomer || form.password) && form.password.trim().length < 6) {
+      alert('Password must be at least 6 characters');
+      return;
+    }
     setSubmitting(true);
     try {
+      let res: Response;
       if (editCustomer) {
-        await fetch('/api/customer', {
+        res = await fetch('/api/customer', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ _id: editCustomer._id, ...form }),
         });
       } else {
-        const res = await fetch('/api/customer', {
+        res = await fetch('/api/customer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(form),
         });
-        if (!res.ok) {
-          const err = await res.json();
-          alert(err.error || 'Failed to add customer');
-          return;
-        }
+      }
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error || 'Failed to save customer');
+        return;
       }
       setShowModal(false);
       fetchCustomers();
@@ -378,6 +385,21 @@ export default function CustomersPage() {
                   value={form.email}
                   onChange={e => setForm({ ...form, email: e.target.value })}
                   placeholder="john@example.com"
+                  className="w-full px-3 py-2.5 rounded-lg border text-sm"
+                  style={{ borderColor: '#E5E7EB', color: '#1A2332' }}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>
+                  {editCustomer ? 'New Login Password (optional)' : 'Login Password *'}
+                </label>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={form.password}
+                  onChange={e => setForm({ ...form, password: e.target.value })}
+                  placeholder={editCustomer ? 'Leave blank to keep current password' : 'At least 6 characters'}
                   className="w-full px-3 py-2.5 rounded-lg border text-sm"
                   style={{ borderColor: '#E5E7EB', color: '#1A2332' }}
                 />

@@ -659,15 +659,15 @@ function AddDutyForm({
       </div>
       <div className="space-y-2">
         {lines.map((line, i) => (
-          <div key={i} className="flex gap-2">
+          <div key={i} className="flex min-w-0 gap-2">
             <input type="number" min="0" step="0.01" placeholder="₹" value={line.amount}
               onChange={(e) => setLines(lines.map((l, j) => (j === i ? { ...l, amount: e.target.value } : l)))}
-              className="w-28 px-2 py-1.5 border border-gray-300 rounded-lg text-sm" />
+              className="w-28 shrink-0 px-2 py-1.5 border border-gray-300 rounded-lg text-sm" />
             <input placeholder={notePlaceholder} value={line.note}
               onChange={(e) => setLines(lines.map((l, j) => (j === i ? { ...l, note: e.target.value } : l)))}
-              className="flex-1 px-2 py-1.5 border border-gray-300 rounded-lg text-sm" />
+              className="w-full min-w-0 flex-1 px-2 py-1.5 border border-gray-300 rounded-lg text-sm" />
             <button type="button" onClick={() => setLines(lines.filter((_, j) => j !== i))}
-              className="p-1.5 rounded hover:bg-red-50 text-red-500" title="Remove line">
+              className="shrink-0 p-1.5 rounded hover:bg-red-50 text-red-500" title="Remove line">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -681,17 +681,17 @@ function AddDutyForm({
   );
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 sticky top-0 bg-white">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-2 sm:p-4">
+      <div className="bg-white rounded-xl w-full min-w-0 max-w-2xl max-h-[calc(100dvh-1rem)] overflow-x-hidden overflow-y-auto">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-gray-200 sticky top-0 bg-white">
           <h2 className="font-semibold text-gray-900">{entry ? 'Edit duty' : 'Add a duty'}</h2>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
 
-        <form onSubmit={submit} className="p-6 space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+        <form onSubmit={submit} className="p-4 sm:p-6 space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Date">
               <input type="date" required value={form.date}
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
@@ -738,7 +738,7 @@ function AddDutyForm({
             <>
               <div>
                 <div className="text-sm font-medium text-gray-700 mb-2">Collected</div>
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {CHANNELS.map(([key, label]) => (
                     <Field key={key} label={label} small>
                       <input type="number" min="0" step="0.01" placeholder="0"
@@ -750,14 +750,14 @@ function AddDutyForm({
                 </div>
               </div>
 
-              <div className="grid md:grid-cols-2 gap-5">
+              <div className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-5">
                 {lineEditor('Fuel / CNG', fuelLines, setFuelLines, 'e.g. morning fill, IOCL pump')}
                 {lineEditor('Toll & other', tollLines, setTollLines, 'e.g. Didarganj toll, parking')}
               </div>
 
               <div>
                 <div className="text-sm font-medium text-gray-700 mb-2">Handed over</div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Field label="To bank" small>
                     <input type="number" min="0" step="0.01" placeholder="0" value={form.transferToBank}
                       onChange={(e) => setForm({ ...form, transferToBank: e.target.value })}
@@ -818,7 +818,7 @@ function Field({
   label, children, small,
 }: { label: string; children: React.ReactNode; small?: boolean }) {
   return (
-    <label className="block">
+    <label className="block min-w-0">
       <span className={`block mb-1 text-gray-600 ${small ? 'text-[11px]' : 'text-xs'}`}>{label}</span>
       {children}
     </label>

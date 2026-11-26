@@ -272,7 +272,7 @@ export default function BookingsPage() {
                             <Edit className="w-4 h-4" style={{ color: '#10B981' }} />
                           </Link> */}
                           <Link
-                            href={`/invoice/${trip.tripId}`} target="_blank"
+                            href={`/invoice/${trip.tripId}`}
                             className="p-2 hover:bg-orange-50 rounded-lg transition-colors"
                             title="Print Invoice"
                           >

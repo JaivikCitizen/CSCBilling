@@ -55,7 +55,7 @@ const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const vehicleLabel = (v: Vehicle) =>
   // Plates are "PENDING-####" until staff fill in the real registration, so
   // fall back to the short code the books use rather than showing that.
-  v.plate?.startsWith('PENDING') ? `${v.name} (${v.shortCode ?? '—'})` : `${v.plate}`;
+  v.plate?.startsWith('PENDING') ? `${v.name} (${v.shortCode ?? '—'})` : `${v.name} (${v.plate})`;
 
 export default function RepairsPage() {
   const [rows, setRows] = useState<Repair[]>([]);

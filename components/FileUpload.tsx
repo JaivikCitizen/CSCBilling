@@ -170,7 +170,7 @@ export default function FileUpload({
             </span>
           )}
           <div className="flex-1 min-w-0">
-            <a href={value} target="_blank" rel="noopener noreferrer"
+            <a href={value} rel="noopener noreferrer"
               className="block text-sm text-blue-600 hover:underline truncate">
               {decodeURIComponent(value.split('/').pop() ?? 'file')}
               <ExternalLink className="w-3 h-3 inline ml-1 shrink-0" />

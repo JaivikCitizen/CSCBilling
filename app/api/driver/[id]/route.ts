@@ -43,11 +43,14 @@ export async function GET(
       );
     }
 
-    const assignedVehicle = driver.vehicleId
-      ? null
-      : await Vehicle.findOne({ assignedDriverId: driver._id })
-          .select('name plate shortCode')
-          .lean();
+    const [assignedVehicle, completedTripCount] = await Promise.all([
+      driver.vehicleId
+        ? Promise.resolve(null)
+        : Vehicle.findOne({ assignedDriverId: driver._id })
+            .select('name plate shortCode')
+            .lean(),
+      Trip.countDocuments({ 'driver.driverId': driver._id, status: 'completed' }),
+    ]);
     const vehicleLabel = assignedVehicle
       ? assignedVehicle.plate?.startsWith('PENDING')
         ? assignedVehicle.shortCode || assignedVehicle.name
@@ -56,6 +59,7 @@ export async function GET(
 
     return NextResponse.json({
       ...driver,
+      trips: Math.max(Number(driver.trips) || 0, completedTripCount),
       vehicle: driver.vehicle || vehicleLabel || null,
       vehicleId: driver.vehicleId || assignedVehicle?._id || null,
     });

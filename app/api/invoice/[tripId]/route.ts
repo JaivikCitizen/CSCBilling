@@ -83,7 +83,11 @@ export async function GET(
       driverName: trip.driver?.name || '',
       additionalServices: trip.charges?.additionalServices || [],
       paymentMethod: trip.payment?.method || 'cash',
-      paymentStatus: trip.payment?.status || 'pending',
+      tripStatus: trip.status,
+      paymentStatus: trip.payment?.status,
+      onlineMethod: trip.payment?.onlineMethod || null,
+      cashAmount: Number(trip.payment?.cashAmount) || 0,
+      onlineAmount: Number(trip.payment?.onlineAmount) || 0,
       company: company
         ? {
             name: company.companyName,

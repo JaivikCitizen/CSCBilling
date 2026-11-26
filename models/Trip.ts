@@ -15,6 +15,8 @@ const TripSchema = new Schema(
       name: { type: String, required: true },
       phone: { type: String, required: true },
     },
+    memberId: { type: String, trim: true, index: true },
+    employeeId: { type: String, trim: true, index: true },
 
     // Driver / vehicle / odometer.start are *unset* while the trip is still
     // "pending" (customer booked but staff hasn't dispatched yet). The pre-validate
@@ -98,7 +100,7 @@ const TripSchema = new Schema(
     payment: {
       method: {
         type: String,
-        enum: ["cash", "upi", "card", "wallet"],
+        enum: ["cash", "upi", "card", "wallet", "mixed"],
         default: "cash",
       },
       status: {
@@ -106,6 +108,12 @@ const TripSchema = new Schema(
         enum: ["pending", "paid"],
         default: "pending",
       },
+      onlineMethod: {
+        type: String,
+        enum: ["upi", "card", "wallet"],
+      },
+      cashAmount: { type: Number, default: 0 },
+      onlineAmount: { type: Number, default: 0 },
       referenceId: String,
     },
 
@@ -142,6 +150,8 @@ const TripSchema = new Schema(
     pricing: {
       tripKind: { type: String },
       riderTier: { type: String, enum: ["public", "member", "official"], default: "public" },
+      memberId: { type: String, trim: true },
+      employeeId: { type: String, trim: true },
       rateVersion: { type: String },
       estimatedFare: { type: Number, default: 0 },
     },

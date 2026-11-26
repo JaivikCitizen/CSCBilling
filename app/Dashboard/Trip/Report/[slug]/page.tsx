@@ -9,17 +9,34 @@ function formatTripDate(value: unknown, options: Intl.DateTimeFormatOptions) {
     return '—';
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('en-US', options);
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleDateString('en-US', { ...options, timeZone: 'Asia/Kolkata' });
+}
+
+function formatTripTime(dateValue: unknown, fallbackValue: unknown) {
+  const hasTimestamp = dateValue instanceof Date
+    || (typeof dateValue === 'string' && /T\d{2}:\d{2}/.test(dateValue))
+    || typeof dateValue === 'number';
+  if (hasTimestamp) {
+    const date = new Date(dateValue as string | number | Date);
+    if (!Number.isNaN(date.getTime())) {
+      return date.toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Asia/Kolkata',
+      });
+    }
+  }
+  return typeof fallbackValue === 'string' && fallbackValue ? fallbackValue : '—';
 }
 
 export default function TripDetailsPage() {
   const params = useParams();
   const router = useRouter();
-  const id = params?.slug; // <-- use the bracket name here
+  const id = params?.slug;
 
   // In a real app, you'd fetch this data based on the slug/ID from params
-
-
 
   const [trip, setTrip] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -95,9 +112,9 @@ export default function TripDetailsPage() {
     }
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
+  // const handlePrint = () => {
+  //   window.print();
+  // };
 
   const handleEdit = () => {
     router.push(`/Dashboard/Trip?edit=${encodeURIComponent(String(id))}`);
@@ -138,11 +155,12 @@ export default function TripDetailsPage() {
   const route = trip.route ?? {};
   const fare = Number(trip.fare ?? trip.charges?.totalFare ?? trip.pricing?.estimatedFare ?? 0) || 0;
   const tripDate = trip.tripDate ?? trip.timing?.tripDate ?? trip.createdAt;
-  const tripTime = trip.tripTime ?? trip.timing?.startTime ?? '—';
+  const tripTime = formatTripTime(tripDate, trip.tripTime ?? trip.timing?.startTime);
   const distance = trip.distance ?? trip.odometer?.totalKm ?? trip.route?.estimatedKm;
+  const numericDistance = Number(distance);
   const distanceLabel = distance == null || distance === ''
     ? '—'
-    : typeof distance === 'number' ? `${distance} km` : distance;
+    : Number.isFinite(numericDistance) ? `${numericDistance.toFixed(2)} km` : `${distance} km`;
   const paymentMethod = trip.paymentMethod ?? trip.payment?.method ?? '—';
   const statusConfig = getStatusConfig(trip.status);
 
@@ -186,7 +204,7 @@ export default function TripDetailsPage() {
             <div className="flex flex-wrap items-center gap-2">
 
               {trip.status === 'completed' && (
-                <Link href={`/invoice/${invoiceTripRef}`} target="_blank">
+                <Link href={`/invoice/${invoiceTripRef}`}>
                   <button className="flex items-center gap-2 px-4 py-2 rounded-lg text-white transition-all hover:shadow-md"
                     style={{ background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)' }}>
                     <FileText className="w-4 h-4" />
@@ -332,7 +350,7 @@ export default function TripDetailsPage() {
                 </div>
                 <div>
                   <div className="text-sm mb-1" style={{ color: '#5A6C7D' }}>License Plate</div>
-                  <div className="font-mono font-bold text-lg px-3 py-2 rounded-lg inline-block" style={{ backgroundColor: '#F8F9FA', color: '#1A2332' }}>
+                  <div className="font-mono font-bold text-lg py-2 rounded-lg inline-block" style={{ backgroundColor: '#F8F9FA', color: '#1A2332' }}>
                     {vehicle.number ?? vehicle.plate ?? '—'}
                   </div>
                 </div>

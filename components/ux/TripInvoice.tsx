@@ -39,8 +39,12 @@ interface InvoiceData {
   vehicle?: { model: string; number: string };
   driverName?: string;
   additionalServices?: AdditionalService[];
+  tripStatus?: string;
   paymentMethod?: string;
   paymentStatus?: string;
+  onlineMethod?: string | null;
+  cashAmount?: number;
+  onlineAmount?: number;
   company?: CompanyInfo | null;
   upiPaid?: number;
   notes?: string[];
@@ -71,10 +75,26 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
 
   const fmt = (n: number) =>
     '₹' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const paymentMethodLabel = data.paymentMethod === 'mixed'
+    ? `CASH + ONLINE (${(data.onlineMethod || 'UPI').toUpperCase()})`
+    : ['upi', 'card', 'wallet'].includes(data.paymentMethod || '')
+      ? `ONLINE (${(data.paymentMethod || '').toUpperCase()})`
+      : (data.paymentMethod || '').toUpperCase();
 
   const dateStr = data.date
     ? new Date(data.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
     : '';
+  const tripStatus = data.tripStatus?.trim();
+  const tripStatusKey = tripStatus?.toLowerCase();
+  const tripStatusColor = tripStatusKey === 'completed'
+    ? '#10B981'
+    : tripStatusKey === 'cancelled'
+      ? '#EF4444'
+      : '#F59E0B';
+  const numericDistanceKm = Number(data.distanceKm);
+  const distanceKmLabel = Number.isFinite(numericDistanceKm)
+    ? numericDistanceKm.toFixed(2)
+    : '0.00';
 
   /* ---- Row counter ---- */
   let rowNo = 0;
@@ -105,9 +125,9 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
                 {data.company?.email ? `  |  ${data.company.email}` : ''}
               </p>
             )}
-            {(data.company?.gstin || true) && (
+            {data.company?.gstin && (
               <p style={{ color: '#93C5FD', fontSize: '11px', margin: '4px 0 0', fontWeight: 'bold' }}>
-                GSTIN: {data.company?.gstin || '10AAHCC0614L1Z5'}
+                GSTIN: {data.company.gstin}
               </p>
             )}
           </div>
@@ -117,20 +137,22 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
             <div style={{ color: '#BFDBFE', fontSize: '11px', marginTop: '6px' }}>
               <div><span style={{ fontWeight: '600' }}>Invoice No:</span> {data.invoiceNo}</div>
               <div><span style={{ fontWeight: '600' }}>Date:</span> {dateStr}</div>
-              <div style={{ marginTop: '4px' }}>
-                <span
-                  style={{
-                    background: data.paymentStatus === 'paid' ? '#10B981' : '#F59E0B',
-                    color: '#fff',
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                    fontSize: '10px',
-                    fontWeight: 'bold',
-                  }}
-                >
-                  {(data.paymentStatus || 'PENDING').toUpperCase()}
-                </span>
-              </div>
+              {tripStatus && (
+                <div style={{ marginTop: '4px' }}>
+                  <span
+                    style={{
+                      background: tripStatusColor,
+                      color: '#fff',
+                      padding: '2px 8px',
+                      borderRadius: '4px',
+                      fontSize: '10px',
+                      fontWeight: 'bold',
+                    }}
+                  >
+                    TRIP: {tripStatus.toUpperCase()}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -162,7 +184,15 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
               )}
               {data.driverName && <div><b>Driver:</b> {data.driverName}</div>}
               {data.paymentMethod && (
-                <div><b>Payment:</b> {data.paymentMethod.toUpperCase()}</div>
+                <div><b>Payment:</b> {paymentMethodLabel}</div>
+              )}
+              {data.paymentMethod === 'mixed' && (
+                <div>
+                  <b>Split:</b> Cash {fmt(data.cashAmount || 0)} + Online {fmt(data.onlineAmount || 0)}
+                </div>
+              )}
+              {data.paymentStatus && (
+                <div><b>Payment Status:</b> {data.paymentStatus.toUpperCase()}</div>
               )}
             </div>
           </div>
@@ -182,7 +212,7 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
         </div>
         {data.distanceKm > 0 && (
           <div style={{ marginTop: '-12px', marginBottom: '20px', fontSize: '11px', color: '#6B7280' }}>
-            Distance: {data.distanceKm} km
+            Distance: {distanceKmLabel} km
           </div>
         )}
 
@@ -205,7 +235,7 @@ export function TripInvoice({ data }: { data: InvoiceData }) {
               <td style={{ padding: '10px 12px', fontSize: '12px' }}>{nextRow()}</td>
               <td style={{ padding: '10px 12px', fontSize: '12px' }}>{flatFare ? 'Trip Fare' : 'Distance Travel'}</td>
               <td style={{ padding: '10px 12px', fontSize: '12px', color: '#6B7280' }}>996421</td>
-              <td style={{ padding: '10px 12px', textAlign: 'center', fontSize: '12px' }}>{flatFare ? '1 trip' : `${data.distanceKm} km`}</td>
+              <td style={{ padding: '10px 12px', textAlign: 'center', fontSize: '12px' }}>{flatFare ? '1 trip' : `${distanceKmLabel} km`}</td>
               <td style={{ padding: '10px 12px', textAlign: 'center', fontSize: '12px' }}>{flatFare ? fmt(subtotal) : `₹${data.ratePerKm}/km`}</td>
               <td style={{ padding: '10px 12px', textAlign: 'right', fontSize: '12px', fontWeight: '600' }}>{fmt(distanceAmount)}</td>
             </tr>
