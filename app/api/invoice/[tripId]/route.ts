@@ -1,44 +1,35 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import Trip from '@/models/Trip';
 import CompanyAdmin from '@/models/CompanyAdmin';
-import { verifyToken } from '@/lib/jwt';
+import { requireSession } from '@/lib/apiAuth';
 
 export async function GET(
-  req: Request,
+  req: NextRequest,
   context: { params: Promise<{ tripId: string }> }
 ) {
   try {
+    const auth = requireSession(req);
+    if ('response' in auth) return auth.response;
+
     await connectDB();
 
     const { tripId } = await context.params;
 
-    // Find by _id (24-char hex) or tripNumber
+    // Find by _id (24-char hex) or tripNumber, scoped to the signed-in company
     let trip: any = null;
     if (/^[0-9a-fA-F]{24}$/.test(tripId)) {
-      trip = await Trip.findById(tripId).lean();
+      trip = await Trip.findOne({ _id: tripId, companyId: auth.companyId }).lean();
     }
     if (!trip) {
-      trip = await Trip.findOne({ tripNumber: tripId }).lean();
+      trip = await Trip.findOne({ tripNumber: tripId, companyId: auth.companyId }).lean();
     }
 
     if (!trip) {
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
     }
 
-    // Get company info from JWT
-    let company: any = null;
-    try {
-      const cookieHeader = req.headers.get('cookie') || '';
-      const tokenMatch = cookieHeader.match(/token=([^;]+)/);
-      const token = tokenMatch?.[1];
-      if (token) {
-        const decoded = verifyToken(token) as any;
-        if (decoded?.userId) {
-          company = await CompanyAdmin.findById(decoded.userId).lean();
-        }
-      }
-    } catch {}
+    const company: any = await CompanyAdmin.findById(auth.companyId).lean();
 
     // Format data for the invoice component
     const storedFare = Number(trip.charges?.totalFare);
