@@ -36,7 +36,7 @@ export async function proxy(req: NextRequest) {
   // browser stops sending it and the loop cannot restart.
   const staleCookie = Boolean(token) && !signedIn
 
-  if (pathname.startsWith('/Dashboard')) {
+  if (pathname.startsWith('/Dashboard') || pathname.startsWith('/invoice')) {
     if (!signedIn) {
       const res = NextResponse.redirect(new URL(LOGIN, req.url))
       return staleCookie ? clearToken(res) : res
