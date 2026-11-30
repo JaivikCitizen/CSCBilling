@@ -74,6 +74,18 @@ export async function PATCH(req: NextRequest, context: Context) {
     const vehicle = await Vehicle.findById(id);
     if (!vehicle) return NextResponse.json({ error: 'Vehicle not found' }, { status: 404 });
 
+    if (body.fuelEfficiency !== undefined) {
+      if (body.fuelEfficiency === null || body.fuelEfficiency === '') {
+        body.fuelEfficiency = null;
+      } else {
+        const fuelEfficiency = Number(body.fuelEfficiency);
+        if (!Number.isFinite(fuelEfficiency) || fuelEfficiency <= 0) {
+          return NextResponse.json({ error: 'Fuel efficiency must be a positive number' }, { status: 400 });
+        }
+        body.fuelEfficiency = fuelEfficiency;
+      }
+    }
+
     /*
      * Explicit whitelist. This route previously did `$set: body`, so any signed-in
      * caller could post `companyId` to move a vehicle into another tenant, or
@@ -82,7 +94,7 @@ export async function PATCH(req: NextRequest, context: Context) {
      */
     const EDITABLE = [
       'name', 'plate', 'model', 'company', 'year', 'status', 'color', 'fuelType',
-      'mileage', 'shortCode',
+      'mileage', 'fuelEfficiency', 'shortCode',
       'insurance', 'pollution', 'fitness', 'rcNumber',
       'currentOdometer',
       'maintenanceRecords',

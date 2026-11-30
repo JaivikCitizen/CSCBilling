@@ -3,12 +3,28 @@ import React, { useEffect, useState } from 'react';
 import { Car, Menu, Bell, Settings, Plus, Edit, Trash2, MapPin, Calendar, X, User, Navigation, Clock, DollarSign, Package, Check, AlertCircle, FileText, Download } from 'lucide-react';
 import Link from 'next/link';
 import { exportToExcel } from '@/lib/exportToExcel';
+import {
+  getTripAmountDue,
+  getTripDiscountableAmount,
+  getTripGstTaxableAmount,
+} from '@/lib/tripPricing';
 
 interface Customer {
   _id: string;
   name: string;
-  phone: string;
+  phone?: string;
   email?: string;
+  memberId?: string;
+  employeeId?: string;
+  status?: 'active' | 'inactive' | 'banned';
+  registryType?: 'member' | 'employee';
+}
+
+interface MembershipRegistryRow {
+  name: string;
+  memberId?: string;
+  employeeCode?: string;
+  mobileNo?: string;
 }
 
 interface Vehicle {
@@ -16,6 +32,10 @@ interface Vehicle {
   plate: string;
   name?: string;
   model: string;
+  fuelType?: string;
+  mileage?: string;
+  fuelEfficiency?: number | null;
+  avgMileage?: number | null;
   status: 'available' | 'in-use' | 'maintenance';
   assignedDriverId?: string | null;
   assignedDriverName?: string | null;
@@ -33,6 +53,9 @@ interface AdditionalService {
   id: string;
   name: string;
   price: number;
+  quantity?: number;
+  rate?: number;
+  mileage?: number;
 }
 
 type PaymentStatus = 'pending' | 'paid';
@@ -47,6 +70,19 @@ interface PaymentForm {
   cashAmount: string;
 }
 
+type MembershipLookup = {
+  identity: string;
+  type: 'member' | 'employee';
+  valid: boolean;
+  name?: string;
+  mobileNo?: string;
+  baseStation?: string;
+  designation?: string;
+  discountPct?: number;
+  lookupMs?: number;
+  error?: string;
+};
+
 interface Trip {
   _id: string;
   tripNumber: string;
@@ -55,6 +91,8 @@ interface Trip {
     name: string;
     phone: string;
   };
+  memberId?: string;
+  employeeId?: string;
   driver: {
     name: string;
     driverId?: string;
@@ -70,6 +108,13 @@ interface Trip {
   };
   charges: {
     totalFare: number;
+    costPerKm?: number;
+    subtotal?: number;
+    discount?: number;
+    discountRate?: number;
+    clientPaidToDriver?: number;
+    tax?: number;
+    gstRate?: number;
     distanceCost?: number;
     waitingCost?: number;
     waitingMinutes?: number;
@@ -91,8 +136,10 @@ interface Trip {
   };
   status: 'ongoing' | 'completed' | 'pending' | 'accepted' | 'cancelled';
   tripDate: string;
+  tripEndDate?: string;
   tripTime?: string;
   tripEndTime?: string;
+  tripType?: 'One Way' | 'Round Trip' | 'Local';
   createdAt: string;
 }
 
@@ -100,14 +147,24 @@ interface ApiTrip {
   _id?: string;
   tripNumber?: string;
   customer?: { id?: string; name?: string; phone?: string } | null;
+  memberId?: string;
+  employeeId?: string;
   driver?: { name?: string; driverId?: string } | null;
   vehicle?: { model?: string; plate?: string; number?: string; vehicleId?: string } | null;
   route?: { pickup?: string; dropoff?: string; estimatedKm?: number } | null;
-  timing?: { tripDate?: string; startTime?: string; endTime?: string } | null;
+  timing?: { tripDate?: string; endDate?: string; startTime?: string; endTime?: string } | null;
+  tripType?: Trip['tripType'];
   odometer?: { start?: number; end?: number; totalKm?: number } | null;
   distanceKm?: number | null;
   charges?: {
     totalFare?: number;
+    costPerKm?: number;
+    subtotal?: number;
+    discount?: number;
+    discountRate?: number;
+    clientPaidToDriver?: number;
+    tax?: number;
+    gstRate?: number;
     distanceCost?: number;
     waitingCost?: number;
     waitingMinutes?: number;
@@ -144,7 +201,10 @@ const getPaymentDetails = (form: PaymentForm, totalFare: number) => {
 
   if (form.status === 'paid') {
     const totalInCents = Math.round(totalFare * 100);
-    if (form.mode === 'cash') {
+    if (totalInCents === 0) {
+      cashAmount = 0;
+      onlineAmount = 0;
+    } else if (form.mode === 'cash') {
       cashAmount = totalInCents / 100;
     } else if (form.mode === 'online') {
       onlineAmount = totalInCents / 100;
@@ -174,6 +234,8 @@ const AVAILABLE_SERVICES: AdditionalService[] = [
   { id: 'luggage', name: 'Extra Luggage', price: 200 },
   { id: 'ac', name: 'AC Charges', price: 300 },
   { id: 'night', name: 'Night Charges (10PM-6AM)', price: 500 },
+  { id: 'extra-hours', name: 'Extra Hour Charge (after 8 hours)', price: 200 },
+  { id: 'fuel-charge', name: 'Fuel Charge for one way', price: 0 },
 ];
 
 const toTimeInputValue = (value: string) => {
@@ -195,6 +257,8 @@ const normalizeTrip = (trip: ApiTrip): Trip => ({
     name: trip.customer?.name || 'Unknown customer',
     phone: trip.customer?.phone || '',
   },
+  memberId: trip.memberId || undefined,
+  employeeId: trip.employeeId || undefined,
   driver: {
     name: trip.driver?.name || 'Unassigned',
     driverId: trip.driver?.driverId ? String(trip.driver.driverId) : undefined,
@@ -210,6 +274,13 @@ const normalizeTrip = (trip: ApiTrip): Trip => ({
   },
   charges: {
     totalFare: Number(trip.charges?.totalFare) || 0,
+    costPerKm: Number(trip.charges?.costPerKm) || COST_PER_KM,
+    subtotal: Number(trip.charges?.subtotal) || 0,
+    discount: Number(trip.charges?.discount) || 0,
+    discountRate: Number(trip.charges?.discountRate) || 0,
+    clientPaidToDriver: Number(trip.charges?.clientPaidToDriver) || 0,
+    tax: Number(trip.charges?.tax) || 0,
+    gstRate: Number(trip.charges?.gstRate) || 0,
     distanceCost: Number(trip.charges?.distanceCost) || 0,
     waitingCost: Number(trip.charges?.waitingCost) || 0,
     waitingMinutes: Number(trip.charges?.waitingMinutes) || 0,
@@ -231,8 +302,10 @@ const normalizeTrip = (trip: ApiTrip): Trip => ({
   },
   status: trip.status || 'pending',
   tripDate: String(trip.timing?.tripDate || trip.tripDate || ''),
+  tripEndDate: String(trip.timing?.endDate || trip.timing?.tripDate || trip.tripDate || ''),
   tripTime: toTimeInputValue(trip.timing?.startTime || trip.tripTime || ''),
   tripEndTime: toTimeInputValue(trip.timing?.endTime || ''),
+  tripType: trip.tripType || 'One Way',
   createdAt: trip.createdAt || '',
 });
 
@@ -247,7 +320,46 @@ const getPaymentMethodLabel = (payment: Trip['payment']) => {
 };
 
 const defaultServicePrices = () =>
-  Object.fromEntries(AVAILABLE_SERVICES.map(service => [service.id, String(service.price)]));
+  Object.fromEntries(AVAILABLE_SERVICES.map(service => [
+    service.id,
+    service.id === 'fuel-charge' ? '' : String(service.price),
+  ]));
+
+const getVehicleFuelEfficiency = (vehicle?: Vehicle) => {
+  const configuredEfficiency = Number(vehicle?.fuelEfficiency);
+  if (Number.isFinite(configuredEfficiency) && configuredEfficiency > 0) return configuredEfficiency;
+  const recordedMileage = Number(vehicle?.avgMileage);
+  return Number.isFinite(recordedMileage) && recordedMileage > 0 ? recordedMileage : 0;
+};
+
+const getFuelQuantity = (distanceKm: number, mileage: number) =>
+  mileage > 0 && distanceKm > 0 ? distanceKm / mileage : 0;
+
+const getServiceAmount = (
+  serviceId: string,
+  rate: number,
+  extraHours: number,
+  fuelQuantity: number,
+) => {
+  const quantity = serviceId === 'extra-hours'
+    ? extraHours
+    : serviceId === 'fuel-charge' ? fuelQuantity : 1;
+  const amount = rate * quantity;
+  return serviceId === 'fuel-charge' ? Math.round(amount * 100) / 100 : amount;
+};
+
+const getExtraHourQuantity = (
+  startDate: string,
+  startTime: string,
+  endDate: string,
+  endTime: string,
+) => {
+  if (!startDate || !startTime || !endDate || !endTime) return null;
+  const start = new Date(`${startDate}T${startTime}`).getTime();
+  const end = new Date(`${endDate}T${endTime}`).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  return Math.max(0, (end - start) / 3_600_000 - 8);
+};
 
 const toDateInputValue = (value: string) => {
   const date = new Date(value);
@@ -256,7 +368,7 @@ const toDateInputValue = (value: string) => {
 };
 
 export default function DynamicTripsPage() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -264,7 +376,7 @@ export default function DynamicTripsPage() {
   const [submitLoading, setSubmitLoading] = useState(false);
   const [assigningTrip, setAssigningTrip] = useState<Trip | null>(null);
   const [assignmentForm, setAssignmentForm] = useState({ driverId: '', vehicleId: '' });
-  const [savingAssignment, setSavingAssignment] = useState(false);
+  // const [savingAssignment, setSavingAssignment] = useState(false);
   const [paymentTrip, setPaymentTrip] = useState<Trip | null>(null);
   const [paymentForm, setPaymentForm] = useState<PaymentForm>({
     status: 'pending',
@@ -273,14 +385,23 @@ export default function DynamicTripsPage() {
     cashAmount: '',
   });
   const [savingPayment, setSavingPayment] = useState(false);
+  const [membershipLookup, setMembershipLookup] = useState<MembershipLookup | null>(null);
+  const [membershipChecking, setMembershipChecking] = useState(false);
 
   // Dynamic data from DB
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [registrySearchResults, setRegistrySearchResults] = useState<Customer[]>([]);
+  const [registrySearchError, setRegistrySearchError] = useState('');
+  const [customerSearch, setCustomerSearch] = useState('');
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
 
   const [formData, setFormData] = useState({
     customerId: '',
+    customerName: '',
+    customerPhone: '',
+    membershipId: '',
+    membershipType: 'member' as 'member' | 'employee',
     vehicleId: '',
     driverId: '',
     fromLocation: '',
@@ -290,16 +411,181 @@ export default function DynamicTripsPage() {
     waitingTime: '0',
     selectedServices: [] as string[],
     servicePrices: defaultServicePrices(),
+    fuelMileage: '',
+    ratePerKm: String(COST_PER_KM),
     existingBaseFare: 0,
     existingDistanceCost: 0,
     tripDate: new Date().toISOString().split('T')[0],
+    tripEndDate: new Date().toISOString().split('T')[0],
     tripTime: new Date().toTimeString().slice(0, 5),
     tripEndTime: '',
+    tripType: 'One Way' as 'One Way' | 'Round Trip' | 'Local',
+    gstEnabled: false,
+    clientPaidToDriver: '',
     paymentStatus: 'pending' as PaymentStatus,
     paymentMode: 'cash' as PaymentMode,
     onlineMethod: 'upi' as OnlinePaymentMethod,
     cashPaid: '',
   });
+
+  useEffect(() => {
+    const identity = formData.membershipId.trim();
+    if (!showModal || identity.length < 3) {
+      setMembershipLookup(null);
+      setMembershipChecking(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setMembershipLookup(null);
+    setMembershipChecking(true);
+    const timeout = window.setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `/api/membership/lookup?type=${formData.membershipType}&id=${encodeURIComponent(identity)}`,
+          { cache: 'no-store', signal: controller.signal },
+        );
+        const result = await response.json();
+        if (response.status === 404) {
+          setMembershipLookup({
+            identity,
+            type: formData.membershipType,
+            valid: false,
+            error: `No registered ${formData.membershipType} found`,
+          });
+        } else if (!response.ok) {
+          setMembershipLookup({
+            identity,
+            type: formData.membershipType,
+            valid: false,
+            error: result.error || 'Could not verify this ID',
+          });
+        } else {
+          setMembershipLookup({
+            identity,
+            type: formData.membershipType,
+            valid: true,
+            name: result.name,
+            mobileNo: result.mobileNo,
+            baseStation: result.baseStation,
+            designation: result.designation,
+            discountPct: result.discountPct,
+            lookupMs: result.lookupMs,
+          });
+        }
+      } catch (reason) {
+        if (reason instanceof Error && reason.name !== 'AbortError') {
+          setMembershipLookup({
+            identity,
+            type: formData.membershipType,
+            valid: false,
+            error: reason.message,
+          });
+        }
+      } finally {
+        if (!controller.signal.aborted) setMembershipChecking(false);
+      }
+    }, 200);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [formData.membershipId, formData.membershipType, showModal]);
+
+  useEffect(() => {
+    if (!showModal || !membershipLookup?.valid) return;
+    const identity = formData.membershipId.trim().toLocaleUpperCase();
+    if (
+      membershipLookup.identity.toLocaleUpperCase() !== identity
+      || membershipLookup.type !== formData.membershipType
+    ) return;
+
+    const matchingCustomer = customers.find(customer =>
+      !customer.registryType &&
+      (formData.membershipType === 'member' ? customer.memberId : customer.employeeId)
+        ?.toLocaleUpperCase() === identity,
+    ) || customers.find(customer =>
+      !customer.registryType &&
+      Boolean(membershipLookup.mobileNo)
+      && customer.phone?.replace(/\D/g, '') === membershipLookup.mobileNo?.replace(/\D/g, ''),
+    );
+    const matchingRegistryCustomer = customers.find(customer =>
+      customer.registryType === formData.membershipType
+      && (formData.membershipType === 'member' ? customer.memberId : customer.employeeId)
+        ?.toLocaleUpperCase() === identity,
+    ) || registrySearchResults.find(customer =>
+      customer.registryType === formData.membershipType
+      && (formData.membershipType === 'member' ? customer.memberId : customer.employeeId)
+        ?.toLocaleUpperCase() === identity,
+    );
+
+    setFormData(previous => ({
+      ...previous,
+      customerId: matchingCustomer?._id || matchingRegistryCustomer?._id || '',
+      customerName: matchingCustomer?.name || matchingRegistryCustomer?.name || membershipLookup.name || '',
+      customerPhone: matchingCustomer?.phone || matchingRegistryCustomer?.phone || membershipLookup.mobileNo || '',
+    }));
+  }, [customers, registrySearchResults, formData.membershipId, formData.membershipType, membershipLookup, showModal]);
+
+  useEffect(() => {
+    const query = customerSearch.trim();
+    if (!showModal || query.length < 2) {
+      setRegistrySearchResults([]);
+      setRegistrySearchError('');
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      try {
+        const [memberResponse, employeeResponse] = await Promise.all([
+          fetch(`/api/membership?type=members&q=${encodeURIComponent(query)}&limit=100`, { signal: controller.signal }),
+          fetch(`/api/membership?type=employees&q=${encodeURIComponent(query)}&limit=100`, { signal: controller.signal }),
+        ]);
+        if (!memberResponse.ok || !employeeResponse.ok) {
+          throw new Error('Could not search the member and employee registries');
+        }
+        const [memberData, employeeData] = await Promise.all([
+          memberResponse.json(),
+          employeeResponse.json(),
+        ]);
+        const savedMemberIds = new Set(customers.map(customer => customer.memberId?.toLocaleUpperCase()).filter(Boolean));
+        const savedEmployeeIds = new Set(customers.map(customer => customer.employeeId?.toLocaleUpperCase()).filter(Boolean));
+        const registryOptions: Customer[] = [
+          ...(Array.isArray(memberData.rows) ? memberData.rows : []).map((record: MembershipRegistryRow): Customer => ({
+            _id: `member:${record.memberId}`,
+            name: record.name,
+            phone: record.mobileNo,
+            memberId: record.memberId,
+            status: 'active',
+            registryType: 'member',
+          })),
+          ...(Array.isArray(employeeData.rows) ? employeeData.rows : []).map((record: MembershipRegistryRow): Customer => ({
+            _id: `employee:${record.employeeCode}`,
+            name: record.name,
+            phone: record.mobileNo,
+            employeeId: record.employeeCode,
+            status: 'active',
+            registryType: 'employee',
+          })),
+        ].filter(customer =>
+          !(customer.memberId && savedMemberIds.has(customer.memberId.toLocaleUpperCase()))
+          && !(customer.employeeId && savedEmployeeIds.has(customer.employeeId.toLocaleUpperCase())),
+        );
+        setRegistrySearchResults(registryOptions);
+        setRegistrySearchError('');
+      } catch (error) {
+        if (error instanceof Error && error.name !== 'AbortError') {
+          console.error('Error searching membership registries:', error);
+          setRegistrySearchError('Could not search members and employees. Try again.');
+        }
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [customerSearch, customers, showModal]);
 
   // Load all data on mount
   useEffect(() => {
@@ -366,32 +652,130 @@ export default function DynamicTripsPage() {
     }
   };
 
+  const getMembership = () => {
+    const selectedCustomer = customers.find(customer => customer._id === formData.customerId);
+    const membershipId = formData.membershipId.trim();
+    const lookupMatchesCurrent = Boolean(
+      membershipLookup
+      && membershipLookup.identity.toLocaleUpperCase() === membershipId.toLocaleUpperCase()
+      && membershipLookup.type === formData.membershipType,
+    );
+    const customerEligible = !selectedCustomer || selectedCustomer.status === 'active';
+    const match = lookupMatchesCurrent && membershipLookup?.valid && customerEligible
+      ? membershipLookup
+      : null;
+    const riderTier = match?.type === 'employee' ? 'official' : match ? 'member' : 'public';
+    return {
+      valid: !membershipId || Boolean(match),
+      customerEligible,
+      riderTier,
+      discountPct: match?.discountPct || 0,
+      memberId: match?.type === 'member' ? match.identity : '',
+      employeeId: match?.type === 'employee' ? match.identity : '',
+      membershipId,
+      name: match?.name,
+      lookupMs: match?.lookupMs,
+    };
+  };
+
   const calculateTotals = () => {
     const start = parseFloat(formData.startOdometer) || 0;
     const end = parseFloat(formData.endOdometer) || 0;
     const totalKm = end > start ? end - start : 0;
-    const kmCost = totalKm * COST_PER_KM;
+    const selectedVehicle = vehicles.find(vehicle => vehicle._id === formData.vehicleId);
+    const fuelMileage = Number.parseFloat(formData.fuelMileage)
+      || getVehicleFuelEfficiency(selectedVehicle);
+    const fuelQuantity = getFuelQuantity(totalKm, fuelMileage);
+    const kmCost = totalKm * (Number(formData.ratePerKm) || 0);
     
     const waitingMinutes = parseFloat(formData.waitingTime) || 0;
     const waitingCost = waitingMinutes * WAITING_COST_PER_MIN;
     const hasOdometerReadings = formData.startOdometer !== '' || formData.endOdometer !== '';
     const distanceCost = hasOdometerReadings ? kmCost : formData.existingDistanceCost;
     
+    const extraHours = getExtraHourQuantity(
+      formData.tripDate,
+      formData.tripTime,
+      formData.tripEndDate,
+      formData.tripEndTime,
+    ) ?? 0;
     const servicesCost = formData.selectedServices.reduce(
-      (sum, serviceId) => sum + (Number(formData.servicePrices[serviceId]) || 0),
+      (sum, serviceId) => sum + getServiceAmount(
+        serviceId,
+        Number(formData.servicePrices[serviceId]) || 0,
+        extraHours,
+        fuelQuantity,
+      ),
       0,
     );
     
-    const totalCost = distanceCost + waitingCost + servicesCost
-      + (hasOdometerReadings ? 0 : formData.existingBaseFare);
+    const membership = getMembership();
+    const baseFare = distanceCost + (hasOdometerReadings ? 0 : formData.existingBaseFare);
+    const subtotal = baseFare + waitingCost + servicesCost;
+    const discountableAmount = getTripDiscountableAmount(
+      subtotal,
+      waitingCost,
+      formData.selectedServices.map((serviceId) => ({
+        id: serviceId,
+        price: getServiceAmount(
+          serviceId,
+          Number(formData.servicePrices[serviceId]) || 0,
+          extraHours,
+          fuelQuantity,
+        ),
+      })),
+    );
+    const discountAmount = Math.round(discountableAmount * membership.discountPct / 100);
+    const netAmount = Math.max(0, subtotal - discountAmount);
+    const taxableAmount = getTripGstTaxableAmount(
+      subtotal,
+      discountAmount,
+      formData.selectedServices.map((serviceId) => ({
+        id: serviceId,
+        price: getServiceAmount(
+          serviceId,
+          Number(formData.servicePrices[serviceId]) || 0,
+          extraHours,
+          fuelQuantity,
+        ),
+      })),
+    );
+    const gstIncluded = formData.gstEnabled || formData.selectedServices.includes('fuel-charge');
+    const gstAmount = gstIncluded ? Math.round(taxableAmount * 5) / 100 : 0;
+    const grossTotal = netAmount + gstAmount;
+    const clientPaidToDriver = Math.max(0, Number(formData.clientPaidToDriver) || 0);
+    const totalCost = getTripAmountDue(grossTotal, clientPaidToDriver);
     
-    return { totalKm, kmCost, distanceCost, waitingCost, servicesCost, totalCost };
+    return {
+      totalKm,
+      kmCost,
+      distanceCost,
+      waitingCost,
+      servicesCost,
+      extraHours,
+      fuelQuantity,
+      fuelMileage,
+      baseFare,
+      subtotal,
+      discountAmount,
+      gstIncluded,
+      gstAmount,
+      grossTotal,
+      clientPaidToDriver,
+      totalCost,
+      discountPct: membership.discountPct,
+    };
   };
 
   const handleAddTrip = () => {
     setEditingTrip(null);
+    setCustomerSearch('');
     setFormData({
       customerId: '',
+      customerName: '',
+      customerPhone: '',
+      membershipId: '',
+      membershipType: 'member',
       vehicleId: '',
       driverId: '',
       fromLocation: '',
@@ -401,11 +785,17 @@ export default function DynamicTripsPage() {
       waitingTime: '0',
       selectedServices: [],
       servicePrices: defaultServicePrices(),
+      fuelMileage: '',
+      ratePerKm: String(COST_PER_KM),
       existingBaseFare: 0,
       existingDistanceCost: 0,
       tripDate: new Date().toISOString().split('T')[0],
+      tripEndDate: new Date().toISOString().split('T')[0],
       tripTime: new Date().toTimeString().slice(0, 5),
       tripEndTime: '',
+      tripType: 'One Way',
+      gstEnabled: false,
+      clientPaidToDriver: '',
       paymentStatus: 'pending',
       paymentMode: 'cash',
       onlineMethod: 'upi',
@@ -417,16 +807,24 @@ export default function DynamicTripsPage() {
   const handleEditTrip = (trip: Trip) => {
     setEditingTrip(trip);
     
-    // Find customer ID
     const customer = customers.find(c => c._id === trip.customer.id)
-      || customers.find(c => c.name === trip.customer.name);
+      || (trip.customer.phone
+        ? customers.find(c => c.phone?.replace(/\D/g, '') === trip.customer.phone.replace(/\D/g, ''))
+        : undefined);
+    setCustomerSearch(customer?.name || '');
     const vehicle = vehicles.find(v => v._id === trip.vehicle.vehicleId)
       || vehicles.find(v => v.plate === trip.vehicle.number);
     const driver = drivers.find(d => d._id === trip.driver.driverId)
       || drivers.find(d => d.name === trip.driver.name);
+    const fuelService = trip.tripDetails?.additionalServices?.find(service => service.id === 'fuel-charge');
+    const fuelMileage = Number(fuelService?.mileage) || getVehicleFuelEfficiency(vehicle);
 
     setFormData({
       customerId: customer?._id || trip.customer.id || '',
+      customerName: customer?.name || trip.customer.name || '',
+      customerPhone: customer?.phone || trip.customer.phone || '',
+      membershipId: trip.employeeId || trip.memberId || customer?.employeeId || customer?.memberId || '',
+      membershipType: trip.employeeId || customer?.employeeId ? 'employee' : 'member',
       vehicleId: vehicle?._id || trip.vehicle.vehicleId || '',
       driverId: driver?._id || trip.driver.driverId || '',
       fromLocation: trip.route.pickup,
@@ -438,21 +836,32 @@ export default function DynamicTripsPage() {
       servicePrices: {
         ...defaultServicePrices(),
         ...(trip.tripDetails?.additionalServices || []).reduce<Record<string, string>>(
-          (prices, service) => ({ ...prices, [service.id]: String(service.price) }),
+          (prices, service) => ({ ...prices, [service.id]: String(service.rate ?? service.price) }),
           {},
         ),
       },
+      fuelMileage: fuelMileage > 0 ? String(fuelMileage) : '',
+      ratePerKm: String(trip.charges.costPerKm || COST_PER_KM),
       existingDistanceCost: trip.charges.distanceCost || 0,
       existingBaseFare: Math.max(
         trip.charges.totalFare
+          + (trip.charges.clientPaidToDriver || 0)
+          + (trip.charges.discount || 0)
+          - (trip.charges.tax || 0)
           - (trip.charges.distanceCost || 0)
           - (trip.charges.waitingCost || (trip.tripDetails?.waitingTime || 0) * WAITING_COST_PER_MIN)
           - (trip.tripDetails?.additionalServices || []).reduce((sum, service) => sum + service.price, 0),
         0,
       ),
       tripDate: trip.tripDate ? toDateInputValue(trip.tripDate) : new Date().toISOString().split('T')[0],
+      tripEndDate: trip.tripEndDate
+        ? toDateInputValue(trip.tripEndDate)
+        : trip.tripDate ? toDateInputValue(trip.tripDate) : new Date().toISOString().split('T')[0],
       tripTime: trip.tripTime || new Date().toTimeString().slice(0, 5),
       tripEndTime: trip.tripEndTime || '',
+      tripType: trip.tripType || 'One Way',
+      gstEnabled: (trip.charges.gstRate || 0) > 0 || (trip.charges.tax || 0) > 0,
+      clientPaidToDriver: String(trip.charges.clientPaidToDriver || 0),
       paymentStatus: trip.payment.status,
       paymentMode: trip.payment.method === 'mixed'
         ? 'both'
@@ -492,9 +901,50 @@ export default function DynamicTripsPage() {
 
   const handleSubmit = async () => {
     // Validation
-    if (!formData.customerId || !formData.vehicleId || !formData.driverId || 
+    if (!formData.customerName.trim() || !formData.vehicleId || !formData.driverId ||
         !formData.fromLocation || !formData.toLocation) {
       alert('Please fill all required fields');
+      return;
+    }
+    if (!formData.tripDate || !formData.tripEndDate || formData.tripEndDate < formData.tripDate) {
+      alert('End date must be the same as or later than the trip date');
+      return;
+    }
+    const startDateTime = new Date(`${formData.tripDate}T${formData.tripTime}`);
+    const endDateTime = formData.tripEndTime
+      ? new Date(`${formData.tripEndDate}T${formData.tripEndTime}`)
+      : null;
+    if (endDateTime && endDateTime <= startDateTime) {
+      alert('Trip end date and time must be after the start date and time');
+      return;
+    }
+    if (!Number.isFinite(Number(formData.ratePerKm)) || Number(formData.ratePerKm) <= 0) {
+      alert('Enter a valid per-kilometer rate');
+      return;
+    }
+    if (formData.selectedServices.includes('extra-hours') && !formData.tripEndTime) {
+      alert('Enter the trip end time to calculate extra hours');
+      return;
+    }
+    if (formData.selectedServices.includes('fuel-charge')) {
+      const selectedVehicle = vehicles.find(vehicle => vehicle._id === formData.vehicleId);
+      if ((Number.parseFloat(formData.fuelMileage) || getVehicleFuelEfficiency(selectedVehicle)) <= 0) {
+        alert("Set this vehicle's fuel efficiency in Vehicle details before adding a fuel charge");
+        return;
+      }
+      if (!Number.isFinite(Number(formData.servicePrices['fuel-charge'])) || Number(formData.servicePrices['fuel-charge']) <= 0) {
+        alert('Enter a valid fuel rate per litre');
+        return;
+      }
+    }
+    const clientPaidToDriver = Number(formData.clientPaidToDriver || 0);
+    const { grossTotal } = calculateTotals();
+    if (
+      !Number.isFinite(clientPaidToDriver)
+      || clientPaidToDriver < 0
+      || clientPaidToDriver > grossTotal
+    ) {
+      alert('Amount paid to the driver must be between ₹0 and the trip total');
       return;
     }
 
@@ -509,22 +959,48 @@ export default function DynamicTripsPage() {
     setSubmitLoading(true);
 
     try {
-      const customer = customers.find(c => c._id === formData.customerId);
+      const customer = customers.find(c => c._id === formData.customerId && !c.registryType);
       const vehicle = vehicles.find(v => v._id === formData.vehicleId);
       const driver = drivers.find(d => d._id === formData.driverId);
 
-      if (!customer || !vehicle || !driver) {
-        alert('Invalid customer, vehicle, or driver selected');
+      if ((!customer && !formData.customerName.trim()) || !vehicle || !driver) {
+        alert('Enter a customer name and select a valid vehicle and driver');
         return;
       }
 
-      const { totalKm, kmCost, waitingCost, totalCost } = calculateTotals();
+      const membership = getMembership();
+      if (!membership.valid) {
+        alert(membershipChecking
+          ? 'Wait for the member or employee ID check to finish'
+          : membershipLookup?.error || 'Enter a valid registered member or employee ID');
+        return;
+      }
+
+      const { totalKm, distanceCost, waitingCost, subtotal, discountAmount, gstAmount, gstIncluded, totalCost, fuelQuantity, fuelMileage } = calculateTotals();
       const selectedServicesList = AVAILABLE_SERVICES
         .filter(service => formData.selectedServices.includes(service.id))
-        .map(service => ({
-          ...service,
-          price: Number(formData.servicePrices[service.id]) || 0,
-        }));
+        .map(service => {
+          const rate = Number(formData.servicePrices[service.id]) || 0;
+          const quantity = service.id === 'extra-hours'
+            ? getExtraHourQuantity(
+                formData.tripDate,
+                formData.tripTime,
+                formData.tripEndDate,
+                formData.tripEndTime,
+              ) ?? 0
+            : service.id === 'fuel-charge'
+              ? fuelQuantity
+            : 1;
+          return {
+            ...service,
+            rate,
+            quantity,
+            ...(service.id === 'fuel-charge' ? { mileage: fuelMileage } : {}),
+            price: service.id === 'fuel-charge'
+              ? Math.round(rate * quantity * 100) / 100
+              : rate * quantity,
+          };
+        });
       const payment = getPaymentDetails({
         status: formData.paymentStatus,
         mode: formData.paymentMode,
@@ -534,9 +1010,16 @@ export default function DynamicTripsPage() {
 
       const tripData = {
         customer: {
-          id: customer._id,
-          name: customer.name,
-          phone: customer.phone,
+          ...(customer ? { id: customer._id } : {}),
+          name: customer?.name || formData.customerName.trim(),
+          phone: customer?.phone || formData.customerPhone.trim(),
+        },
+        memberId: membership.memberId || undefined,
+        employeeId: membership.employeeId || undefined,
+        pricing: {
+          riderTier: membership.riderTier,
+          memberId: membership.memberId || undefined,
+          employeeId: membership.employeeId || undefined,
         },
         driver: {
           name: driver.name,
@@ -553,16 +1036,22 @@ export default function DynamicTripsPage() {
         },
         timing: {
           tripDate: new Date(`${formData.tripDate}T00:00:00`),
+          endDate: new Date(`${formData.tripEndDate}T00:00:00`),
           startTime: formData.tripTime,
           endTime: formData.tripEndTime,
         },
+        tripType: formData.tripType,
         charges: {
-          costPerKm: COST_PER_KM,
-          distanceCost: kmCost,
+          costPerKm: Number(formData.ratePerKm) || 0,
+          distanceCost,
           waitingMinutes: Number(formData.waitingTime) || 0,
           waitingCost,
           additionalServices: selectedServicesList,
-          subtotal: totalCost,
+          subtotal,
+          discount: discountAmount,
+          gstRate: gstIncluded ? 5 : 0,
+          tax: gstAmount,
+          clientPaidToDriver,
           totalFare: totalCost,
         },
         payment,
@@ -601,7 +1090,7 @@ export default function DynamicTripsPage() {
         }
       }
 
-      await loadTrips();
+      await Promise.all([loadTrips(), loadCustomers()]);
       setShowModal(false);
     } catch (error) {
       console.error('Error submitting trip:', error);
@@ -675,15 +1164,22 @@ export default function DynamicTripsPage() {
     }
   };
 
-  const { totalKm, distanceCost, waitingCost, servicesCost, totalCost } = calculateTotals();
-  
-  // Filter available vehicles and drivers
-  const availableVehicles = vehicles.filter(v => 
-    v.status === 'available' || v._id === formData.vehicleId
+  const {
+    totalKm, distanceCost, waitingCost, subtotal, discountAmount, discountPct,
+    gstAmount, gstIncluded, grossTotal, clientPaidToDriver, totalCost, extraHours, fuelQuantity, fuelMileage,
+  } = calculateTotals();
+  const extraHourQuantity = getExtraHourQuantity(
+    formData.tripDate,
+    formData.tripTime,
+    formData.tripEndDate,
+    formData.tripEndTime,
   );
-  const availableDrivers = drivers.filter(d => 
-    d.status === 'available' || d._id === formData.driverId
-  );
+  const currentMembership = getMembership();
+  const filteredCustomers = [...customers, ...registrySearchResults].filter(customer => {
+    const query = customerSearch.trim().toLocaleLowerCase();
+    return customer._id === formData.customerId || !query || [customer.name, customer.phone, customer.memberId, customer.employeeId]
+      .some(value => value?.toLocaleLowerCase().includes(query));
+  }).slice(0, 100);
 
   const sameId = (left?: string | null, right?: string | null) =>
     left != null && right != null && String(left) === String(right);
@@ -707,28 +1203,28 @@ export default function DynamicTripsPage() {
     ) || (assigningTrip && sameId(vehicle._id, assignmentForm.vehicleId)
       ? drivers.find(driver => sameId(driver._id, assigningTrip.driver.driverId))
       : undefined);
-  const assignmentDrivers = drivers.filter(driver => {
-    const vehicle = assignedVehicleForDriver(driver);
-    const isCurrentSelection = Boolean(
-      vehicle
-      && sameId(driver._id, assignmentForm.driverId)
-      && sameId(vehicle._id, assignmentForm.vehicleId),
-    );
-    return Boolean(vehicle)
-      && (driver.status !== 'on-trip' || isCurrentSelection)
-      && (vehicle?.status === 'available' || isCurrentSelection);
-  });
-  const assignmentVehicles = vehicles.filter(vehicle => {
-    const driver = assignedDriverForVehicle(vehicle);
-    const isCurrentSelection = Boolean(
-      driver
-      && sameId(vehicle._id, assignmentForm.vehicleId)
-      && sameId(driver._id, assignmentForm.driverId),
-    );
-    return Boolean(driver)
-      && (vehicle.status === 'available' || isCurrentSelection)
-      && (driver?.status !== 'on-trip' || isCurrentSelection);
-  });
+  // const assignmentDrivers = drivers.filter(driver => {
+  //   const vehicle = assignedVehicleForDriver(driver);
+  //   const isCurrentSelection = Boolean(
+  //     vehicle
+  //     && sameId(driver._id, assignmentForm.driverId)
+  //     && sameId(vehicle._id, assignmentForm.vehicleId),
+  //   );
+  //   return Boolean(vehicle)
+  //     && (driver.status !== 'on-trip' || isCurrentSelection)
+  //     && (vehicle?.status === 'available' || isCurrentSelection);
+  // });
+  // const assignmentVehicles = vehicles.filter(vehicle => {
+  //   const driver = assignedDriverForVehicle(vehicle);
+  //   const isCurrentSelection = Boolean(
+  //     driver
+  //     && sameId(vehicle._id, assignmentForm.vehicleId)
+  //     && sameId(driver._id, assignmentForm.driverId),
+  //   );
+  //   return Boolean(driver)
+  //     && (vehicle.status === 'available' || isCurrentSelection)
+  //     && (driver?.status !== 'on-trip' || isCurrentSelection);
+  // });
 
   const openAssignment = (trip: Trip) => {
     const tripVehicle = vehicles.find(vehicle => sameId(vehicle._id, trip.vehicle.vehicleId));
@@ -755,56 +1251,56 @@ export default function DynamicTripsPage() {
     setAssigningTrip(trip);
   };
 
-  const saveAssignment = async () => {
-    if (!assigningTrip || !assignmentForm.driverId || !assignmentForm.vehicleId) {
-      alert('Select both a driver and a vehicle');
-      return;
-    }
+  // const saveAssignment = async () => {
+  //   if (!assigningTrip || !assignmentForm.driverId || !assignmentForm.vehicleId) {
+  //     alert('Select both a driver and a vehicle');
+  //     return;
+  //   }
 
-    const driver = drivers.find(item => sameId(item._id, assignmentForm.driverId));
-    const vehicle = vehicles.find(item => sameId(item._id, assignmentForm.vehicleId));
-    const currentPairCanBeRepaired = Boolean(
-      assigningTrip.driver.driverId === assignmentForm.driverId
-      && assigningTrip.vehicle.vehicleId === assignmentForm.vehicleId
-      && (!driver?.vehicleId || sameId(driver.vehicleId, assignmentForm.vehicleId))
-      && (!vehicle?.assignedDriverId || sameId(vehicle.assignedDriverId, assignmentForm.driverId)),
-    );
-    const pairIsAssigned = Boolean(
-      driver
-      && vehicle
-      && (
-        (sameId(driver.vehicleId, vehicle._id) && sameId(vehicle.assignedDriverId, driver._id))
-        || (sameId(driver.vehicleId, vehicle._id) && !vehicle.assignedDriverId)
-        || (sameId(vehicle.assignedDriverId, driver._id) && !driver.vehicleId)
-        || currentPairCanBeRepaired
-      ),
-    );
-    if (!pairIsAssigned) {
-      alert('Select the vehicle already assigned to this driver.');
-      return;
-    }
+  //   const driver = drivers.find(item => sameId(item._id, assignmentForm.driverId));
+  //   const vehicle = vehicles.find(item => sameId(item._id, assignmentForm.vehicleId));
+  //   const currentPairCanBeRepaired = Boolean(
+  //     assigningTrip.driver.driverId === assignmentForm.driverId
+  //     && assigningTrip.vehicle.vehicleId === assignmentForm.vehicleId
+  //     && (!driver?.vehicleId || sameId(driver.vehicleId, assignmentForm.vehicleId))
+  //     && (!vehicle?.assignedDriverId || sameId(vehicle.assignedDriverId, assignmentForm.driverId)),
+  //   );
+  //   const pairIsAssigned = Boolean(
+  //     driver
+  //     && vehicle
+  //     && (
+  //       (sameId(driver.vehicleId, vehicle._id) && sameId(vehicle.assignedDriverId, driver._id))
+  //       || (sameId(driver.vehicleId, vehicle._id) && !vehicle.assignedDriverId)
+  //       || (sameId(vehicle.assignedDriverId, driver._id) && !driver.vehicleId)
+  //       || currentPairCanBeRepaired
+  //     ),
+  //   );
+  //   if (!pairIsAssigned) {
+  //     alert('Select the vehicle already assigned to this driver.');
+  //     return;
+  //   }
 
-    setSavingAssignment(true);
-    try {
-      const response = await fetch('/api/trip', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          _id: assigningTrip._id,
-          driverId: assignmentForm.driverId,
-          vehicleId: assignmentForm.vehicleId,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Could not assign driver');
-      await Promise.all([loadTrips(), loadVehicles(), loadDrivers()]);
-      setAssigningTrip(null);
-    } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not assign driver');
-    } finally {
-      setSavingAssignment(false);
-    }
-  };
+  //   setSavingAssignment(true);
+  //   try {
+  //     const response = await fetch('/api/trip', {
+  //       method: 'PATCH',
+  //       headers: { 'Content-Type': 'application/json' },
+  //       body: JSON.stringify({
+  //         _id: assigningTrip._id,
+  //         driverId: assignmentForm.driverId,
+  //         vehicleId: assignmentForm.vehicleId,
+  //       }),
+  //     });
+  //     const data = await response.json();
+  //     if (!response.ok) throw new Error(data.error || 'Could not assign driver');
+  //     await Promise.all([loadTrips(), loadVehicles(), loadDrivers()]);
+  //     setAssigningTrip(null);
+  //   } catch (error) {
+  //     alert(error instanceof Error ? error.message : 'Could not assign driver');
+  //   } finally {
+  //     setSavingAssignment(false);
+  //   }
+  // };
 
   const totalRevenue = trips.reduce((sum, t) => sum + (t.charges?.totalFare || 0), 0);
   const activeTrips = trips.filter(t => ['pending', 'accepted', 'ongoing'].includes(t.status)).length;
@@ -834,22 +1330,26 @@ export default function DynamicTripsPage() {
               onClick={() => exportToExcel(
                 'Trips',
                 'Trips',
-                ['Trip ID', 'Customer', 'Phone', 'Driver', 'Vehicle', 'Pickup', 'Dropoff', 'Total KM', 'Waiting (min)', 'Total Cost (₹)', 'Trip Status', 'Payment Status', 'Payment Method', 'Date', 'Start Time', 'End Time'],
+                ['Trip ID', 'Customer', 'Phone', 'Member ID', 'Employee ID', 'Driver', 'Vehicle', 'Pickup', 'Dropoff', 'Total KM', 'Waiting (min)', 'Paid to driver (₹)', 'Total Cost (₹)', 'Trip Status', 'Payment Status', 'Payment Method', 'Start Date', 'End Date', 'Start Time', 'End Time'],
                 trips.map(trip => [
                   trip.tripNumber,
                   trip.customer.name,
                   trip.customer.phone,
+                  trip.memberId || '',
+                  trip.employeeId || '',
                   trip.driver.name,
                   `${trip.vehicle.number} ${trip.vehicle.model}`.trim(),
                   trip.route.pickup,
                   trip.route.dropoff,
                   trip.tripDetails?.totalKm || 0,
                   trip.tripDetails?.waitingTime || 0,
+                  trip.charges.clientPaidToDriver || 0,
                   trip.charges.totalFare,
                   trip.status,
                   trip.payment.status,
                   getPaymentMethodLabel(trip.payment),
                   trip.tripDate ? new Date(trip.tripDate).toLocaleDateString('en-IN') : '',
+                  trip.tripEndDate ? new Date(trip.tripEndDate).toLocaleDateString('en-IN') : '',
                   trip.tripTime || '',
                   trip.tripEndTime || '',
                 ]),
@@ -965,7 +1465,7 @@ export default function DynamicTripsPage() {
                           GST Invoice
                         </Link>
                       )}
-                      {!['completed', 'cancelled'].includes(trip.status) && (
+                      {/* {!['completed', 'cancelled'].includes(trip.status) && (
                         <button
                           onClick={() => openAssignment(trip)}
                           className="px-3 py-2 rounded-lg border font-medium text-sm hover:bg-blue-50"
@@ -973,7 +1473,7 @@ export default function DynamicTripsPage() {
                         >
                           {trip.driver.driverId && trip.vehicle.vehicleId ? 'Reassign' : 'Assign'}
                         </button>
-                      )}
+                      )} */}
                       {['pending', 'accepted', 'ongoing'].includes(trip.status) && (
                         <>
                           {trip.status === 'ongoing' && (
@@ -1014,6 +1514,11 @@ export default function DynamicTripsPage() {
                         <div>
                           <p className="font-medium" style={{ color: '#1A2332' }}>                          {trip.customer.name}</p>
                           <p className="text-sm" style={{ color: '#5A6C7D' }}>{trip.customer.phone}</p>
+                          {(trip.memberId || trip.employeeId) && (
+                            <p className="text-xs font-medium text-blue-700">
+                              {trip.employeeId ? `Employee ID: ${trip.employeeId}` : `Member ID: ${trip.memberId}`}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1109,7 +1614,7 @@ export default function DynamicTripsPage() {
         {/* Create/Edit Trip Modal */}
         {showModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full max-h-[90vh] flex flex-col">
+            <div className="bg-white rounded-xl shadow-xl max-w-7xl w-full max-h-[92vh] flex flex-col">
               
               <div className="flex items-center justify-between px-6 py-4 border-b shrink-0" style={{ borderColor: '#E5E7EB' }}>
                 <h2 className="text-lg font-bold" style={{ color: '#1A2332' }}>
@@ -1120,12 +1625,13 @@ export default function DynamicTripsPage() {
                 </button>
               </div>
 
-              <div className="px-6 py-4 space-y-4 overflow-y-auto flex-1">
+              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
+                <div className="px-6 py-4 space-y-4 lg:overflow-y-auto">
                 
                 {/* Date and Time */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Trip Date *</label>
+                    <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Start Date *</label>
                     <input
                       type="date"
                       value={formData.tripDate}
@@ -1134,6 +1640,20 @@ export default function DynamicTripsPage() {
                       style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
                     />
                   </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>End Date *</label>
+                    <input
+                      type="date"
+                      min={formData.tripDate}
+                      value={formData.tripEndDate}
+                      onChange={(e) => setFormData({ ...formData, tripEndDate: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-lg"
+                      style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Start Time *</label>
                     <input
@@ -1154,69 +1674,209 @@ export default function DynamicTripsPage() {
                       style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
                     />
                   </div>
-                </div>
-
-                {/* Customer, Vehicle, Driver */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>
-                      Customer *
-                      {customers.length === 0 && <span className="text-red-600 text-xs ml-2">(No customers)</span>}
-                    </label>
+                    <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Trip Type</label>
                     <select
-                      value={formData.customerId}
-                      onChange={(e) => setFormData({ ...formData, customerId: e.target.value })}
+                      value={formData.tripType}
+                      onChange={(e) => setFormData({ ...formData, tripType: e.target.value as typeof formData.tripType })}
                       className="w-full px-3 py-2.5 rounded-lg"
                       style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
                     >
-                      <option value="">Select Customer</option>
-                      {customers.map(c => (
-                        <option key={c._id} value={c._id}>
-                          {c.name} ({c.phone})
+                      <option value="One Way">One Way</option>
+                      <option value="Round Trip">Round Trip</option>
+                      <option value="Local">Local</option>
+                    </select>
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-4 rounded-lg border px-4 py-3" style={{ borderColor: '#DBEAFE', backgroundColor: '#F8FAFF' }}>
+                  <span>
+                    <span className="block text-sm font-semibold" style={{ color: '#1A2332' }}>Include GST (5%)</span>
+                    <span className="block text-xs mt-1" style={{ color: '#5A6C7D' }}>
+                      Other additional service prices are GST-inclusive; GST applies to the fare, extra-hour and fuel charges. Adding fuel automatically enables GST.
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={gstIncluded}
+                    onChange={(e) => setFormData({ ...formData, gstEnabled: e.target.checked })}
+                    disabled={formData.selectedServices.includes('fuel-charge')}
+                    className="h-5 w-5 accent-blue-600"
+                    aria-label="Include GST on this trip"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  <label className="block text-sm font-medium" style={{ color: '#1A2332' }}>
+                    ID Type
+                    <select
+                      value={formData.membershipType}
+                      onChange={(e) => setFormData({
+                        ...formData,
+                        membershipType: e.target.value as 'member' | 'employee',
+                        customerId: '',
+                        customerName: '',
+                        customerPhone: '',
+                      })}
+                      className="mt-1 w-full px-3 py-2.5 rounded-lg"
+                      style={{ border: '1px solid #E5E7EB', outline: 'none' }}
+                    >
+                      <option value="member">Member ID</option>
+                      <option value="employee">Employee E-Code</option>
+                    </select>
+                  </label>
+                  <label className="block text-sm font-medium md:col-span-2" style={{ color: '#1A2332' }}>
+                    {formData.membershipType === 'member' ? 'Member ID' : 'Employee E-Code'} (Optional)
+                    <input
+                      type="text"
+                      value={formData.membershipId}
+                      onChange={(e) => setFormData({
+                        ...formData,
+                        membershipId: e.target.value,
+                        customerId: '',
+                        customerName: '',
+                        customerPhone: '',
+                      })}
+                      placeholder={formData.membershipType === 'member' ? 'e.g. 031222100101280' : 'e.g. CC-10014'}
+                      className="mt-1 w-full px-3 py-2.5 rounded-lg"
+                      style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                    />
+                  </label>
+                </div>
+                {formData.membershipId.trim() ? (
+                  <p className={`-mt-3 text-xs ${currentMembership.valid ? 'text-green-700' : membershipLookup?.error ? 'text-red-600' : 'text-amber-700'}`}>
+                    {membershipChecking
+                      ? 'Checking indexed registry…'
+                      : currentMembership.valid
+                        ? `Verified ${formData.membershipType === 'employee' ? 'employee' : 'member'}: ${currentMembership.name}`
+                        : !currentMembership.customerEligible
+                          ? 'Membership discount is only available to active customers'
+                          : membershipLookup?.error
+                          || (formData.membershipId.trim().length < 3
+                            ? 'Enter at least 3 characters to verify'
+                            : 'ID not verified yet')}
+                  </p>
+                ) : (
+                  <p className="-mt-3 text-xs" style={{ color: '#5A6C7D' }}>
+                    Optional; no member or employee discount will be applied.
+                  </p>
+                )}
+
+                {/* Customer Details */}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <label className="block text-sm font-medium" style={{ color: '#1A2332' }}>
+                    Existing Customer
+                    <input
+                      type="search"
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      placeholder="Search name, phone, member or employee ID"
+                      className="mt-1 w-full rounded-lg px-3 py-2.5"
+                      style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                    />
+                    <select
+                      value={formData.customerId}
+                      onChange={(e) => {
+                        const selected = [...customers, ...registrySearchResults]
+                          .find(customer => customer._id === e.target.value);
+                        setCustomerSearch(selected?.name || '');
+                        setFormData({
+                          ...formData,
+                          customerId: selected?._id || '',
+                          customerName: selected?.name || '',
+                          customerPhone: selected?.phone || '',
+                          membershipId: selected?.employeeId || selected?.memberId || '',
+                          membershipType: selected?.employeeId ? 'employee' : 'member',
+                        });
+                      }}
+                      className="mt-1 w-full rounded-lg px-3 py-2.5"
+                      style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                    >
+                      <option value="">Create new customer</option>
+                      {filteredCustomers.map(customer => (
+                        <option key={customer._id} value={customer._id}>
+                          {customer.name}
+                          {customer.phone ? ` (${customer.phone})` : ''}
+                          {customer.memberId ? ` — Member ${customer.memberId}` : ''}
+                          {customer.employeeId ? ` — Employee ${customer.employeeId}` : ''}
                         </option>
                       ))}
                     </select>
-                  </div>
+                    <span className="mt-1 block text-xs font-normal" style={{ color: registrySearchError ? '#DC2626' : '#6B7280' }}>
+                      {registrySearchError || 'Search by name, phone or ID to find saved customers, members and employees.'}
+                    </span>
+                  </label>
+                  <label className="block text-sm font-medium" style={{ color: '#1A2332' }}>
+                    Customer Name *
+                    <input
+                      value={formData.customerName}
+                      onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
+                      readOnly={Boolean(formData.customerId)}
+                      className="mt-1 w-full rounded-lg px-3 py-2.5 read-only:bg-gray-50"
+                      style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                      placeholder="Enter customer name"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium" style={{ color: '#1A2332' }}>
+                    Mobile Number (Optional)
+                    <input
+                      type="tel"
+                      value={formData.customerPhone}
+                      onChange={(e) => setFormData({ ...formData, customerPhone: e.target.value })}
+                      readOnly={Boolean(formData.customerId)}
+                      className="mt-1 w-full rounded-lg px-3 py-2.5 read-only:bg-gray-50"
+                      style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                      placeholder="Enter mobile number"
+                    />
+                    {!formData.customerId && (
+                      <span className="mt-1 block text-xs font-normal" style={{ color: '#6B7280' }}>
+                        Without a mobile number, customer details are saved only with this trip.
+                      </span>
+                    )}
+                  </label>
+                </div>
 
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>
-                      Vehicle *
-                      {availableVehicles.length === 0 && <span className="text-red-600 text-xs ml-2">(None available)</span>}
-                    </label>
+                {/* Vehicle and Driver */}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <label className="block text-sm font-medium" style={{ color: '#1A2332' }}>
+                    Vehicle *
                     <select
                       value={formData.vehicleId}
-                      onChange={(e) => setFormData({ ...formData, vehicleId: e.target.value })}
-                      className="w-full px-3 py-2.5 rounded-lg"
+                      onChange={(e) => {
+                        const selectedVehicle = vehicles.find(vehicle => vehicle._id === e.target.value);
+                        setFormData(prev => ({
+                          ...prev,
+                          vehicleId: e.target.value,
+                          fuelMileage: String(getVehicleFuelEfficiency(selectedVehicle) || ''),
+                        }));
+                      }}
+                      className="mt-1 w-full rounded-lg px-3 py-2.5"
                       style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
                     >
                       <option value="">Select Vehicle</option>
-                      {availableVehicles.map(v => (
-                        <option key={v._id} value={v._id}>
-                          {v.plate || v.name} - {v.model}
+                      {vehicles.map(vehicle => (
+                        <option key={vehicle._id} value={vehicle._id}>
+                          {vehicle.plate || vehicle.name} - {vehicle.model} ({vehicle.status.replace('-', ' ')})
                         </option>
                       ))}
                     </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>
-                      Driver *
-                      {availableDrivers.length === 0 && <span className="text-red-600 text-xs ml-2">(None available)</span>}
-                    </label>
+                  </label>
+                  <label className="block text-sm font-medium" style={{ color: '#1A2332' }}>
+                    Driver *
                     <select
                       value={formData.driverId}
                       onChange={(e) => setFormData({ ...formData, driverId: e.target.value })}
-                      className="w-full px-3 py-2.5 rounded-lg"
+                      className="mt-1 w-full rounded-lg px-3 py-2.5"
                       style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
                     >
                       <option value="">Select Driver</option>
-                      {availableDrivers.map(d => (
-                        <option key={d._id} value={d._id}>
-                          {d.name} ({d.phone})
+                      {drivers.map(driver => (
+                        <option key={driver._id} value={driver._id}>
+                          {driver.name} ({driver.status.replace('-', ' ')}){driver.phone ? ` · ${driver.phone}` : ''}
                         </option>
                       ))}
                     </select>
-                  </div>
+                  </label>
                 </div>
 
                 {/* Route Information */}
@@ -1246,7 +1906,7 @@ export default function DynamicTripsPage() {
                 </div>
 
                 {/* Odometer Readings */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Start Odometer (km) *</label>
                     <input
@@ -1272,6 +1932,18 @@ export default function DynamicTripsPage() {
                     />
                   </div>
                   <div>
+                    <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Applied Rate (₹/km) *</label>
+                    <input
+                      type="number"
+                      value={formData.ratePerKm}
+                      onChange={(e) => setFormData({ ...formData, ratePerKm: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-lg"
+                      style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                      min="0.01"
+                      step="0.01"
+                    />
+                  </div>
+                  <div>
                     <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Waiting Time (minutes)</label>
                     <input
                       type="number"
@@ -1292,7 +1964,7 @@ export default function DynamicTripsPage() {
                     {AVAILABLE_SERVICES.map(service => (
                       <div
                         key={service.id}
-                        className="flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 transition-all"
+                        className={`flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 transition-all ${service.id === 'fuel-charge' ? 'flex-wrap' : ''}`}
                         style={{ border: formData.selectedServices.includes(service.id) ? '2px solid #2563EB' : '1px solid #E5E7EB' }}
                       >
                         <input
@@ -1305,22 +1977,74 @@ export default function DynamicTripsPage() {
                         <label htmlFor={`service-${service.id}`} className="flex-1 cursor-pointer">
                           <p className="font-medium text-sm" style={{ color: '#1A2332' }}>{service.name}</p>
                         </label>
-                        <div className="relative w-28">
-                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-sm" style={{ color: '#5A6C7D' }}>₹</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            aria-label={`${service.name} charge`}
-                            value={formData.servicePrices[service.id]}
-                            onChange={(e) => setFormData({
-                              ...formData,
-                              servicePrices: { ...formData.servicePrices, [service.id]: e.target.value },
-                            })}
-                            className="w-full pl-6 pr-2 py-2 rounded-md text-sm"
-                            style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
-                          />
-                        </div>
+                        {service.id === 'extra-hours' ? (
+                          <div className="flex items-center gap-2">
+                            <span className="min-w-20 text-xs" style={{ color: '#5A6C7D' }}>
+                              {extraHourQuantity == null ? 'Set end time' : `${extraHourQuantity.toFixed(2)} hrs ×`}
+                            </span>
+                            <div className="relative w-28">
+                              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-sm" style={{ color: '#5A6C7D' }}>₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                aria-label="Extra hour rate per hour"
+                                value={formData.servicePrices[service.id]}
+                                onChange={(e) => setFormData({
+                                  ...formData,
+                                  servicePrices: { ...formData.servicePrices, [service.id]: e.target.value },
+                                })}
+                                className="w-full rounded-md py-2 pl-6 pr-2 text-sm"
+                                style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                              />
+                            </div>
+                            <span className="text-xs" style={{ color: '#5A6C7D' }}>/hr</span>
+                          </div>
+                        ) : service.id === 'fuel-charge' ? (
+                          <div className="ml-7 flex w-full flex-wrap items-center gap-2">
+                            <span className="min-w-20 text-xs" style={{ color: '#5A6C7D' }}>
+                              {fuelMileage > 0 ? `${fuelQuantity.toFixed(2)} L ×` : 'Mileage unavailable'}
+                            </span>
+                            <span className="text-xs" style={{ color: '#5A6C7D' }}>
+                              Mileage: {fuelMileage > 0 ? `${fuelMileage} km/L` : 'Not set on vehicle'}
+                            </span>
+                            <div className="relative w-28">
+                              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-sm" style={{ color: '#5A6C7D' }}>₹</span>
+                              <input
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                aria-label="Fuel rate per litre"
+                                value={formData.servicePrices[service.id]}
+                                onChange={(e) => setFormData({
+                                  ...formData,
+                                  servicePrices: { ...formData.servicePrices, [service.id]: e.target.value },
+                                })}
+                                placeholder="Rate/L"
+                                className="w-full rounded-md py-2 pl-6 pr-2 text-sm"
+                                style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                              />
+                            </div>
+                            <span className="text-xs" style={{ color: '#5A6C7D' }}>/L</span>
+                          </div>
+                        ) : (
+                          <div className="relative w-28">
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-sm" style={{ color: '#5A6C7D' }}>₹</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              aria-label={`${service.name} charge`}
+                              value={formData.servicePrices[service.id]}
+                              onChange={(e) => setFormData({
+                                ...formData,
+                                servicePrices: { ...formData.servicePrices, [service.id]: e.target.value },
+                              })}
+                              className="w-full rounded-md py-2 pl-6 pr-2 text-sm"
+                              style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                            />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1329,6 +2053,23 @@ export default function DynamicTripsPage() {
                 {/* Payment */}
                 <div className="p-4 rounded-lg space-y-3" style={{ backgroundColor: '#F8F9FA', border: '1px solid #E5E7EB' }}>
                   <h3 className="font-bold" style={{ color: '#1A2332' }}>Payment</h3>
+                  <label className="block text-sm font-medium" style={{ color: '#1A2332' }}>
+                    Paid to driver
+                    <input
+                      type="number"
+                      min="0"
+                      max={grossTotal}
+                      step="0.01"
+                      value={formData.clientPaidToDriver}
+                      onChange={(e) => setFormData({
+                        ...formData,
+                        clientPaidToDriver: e.target.value,
+                      })}
+                      className="mt-1 w-full px-3 py-2.5 rounded-lg"
+                      style={{ border: '1px solid #E5E7EB', outline: 'none' }}
+                      placeholder="0"
+                    />
+                  </label>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <label className="block text-sm font-medium" style={{ color: '#1A2332' }}>
                       Payment Status
@@ -1420,42 +2161,102 @@ export default function DynamicTripsPage() {
                   )}
                 </div>
 
-                {/* Cost Breakdown */}
-                <div className="p-4 rounded-lg" style={{ backgroundColor: '#F8F9FA', border: '1px solid #E5E7EB' }}>
-                  <h3 className="font-bold mb-3" style={{ color: '#1A2332' }}>Cost Breakdown</h3>
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                    <span style={{ color: '#5A6C7D' }}>
-                      {formData.startOdometer || formData.endOdometer
-                        ? `Distance: ${totalKm} km × ₹${formatCurrency(COST_PER_KM)}/km`
-                        : 'Distance charge'}
-                    </span>
-                      <span className="font-medium" style={{ color: '#1A2332' }}>₹{formatCurrency(distanceCost)}</span>
+                </div>
+
+                <aside className="border-t lg:border-t-0 lg:border-l px-6 py-5 bg-gray-50 lg:overflow-y-auto" style={{ borderColor: '#E5E7EB' }}>
+                  <div className="lg:sticky lg:top-0 space-y-5">
+                    <div>
+                      <h3 className="text-lg font-bold" style={{ color: '#1A2332' }}>Live Preview</h3>
+                      <p className="text-sm mt-1" style={{ color: '#5A6C7D' }}>
+                        Fare breakdown updates as you edit the trip.
+                      </p>
                     </div>
-                    {formData.existingBaseFare > 0 && !formData.startOdometer && !formData.endOdometer && (
-                      <div className="flex justify-between text-sm">
-                        <span style={{ color: '#5A6C7D' }}>Existing trip fare</span>
-                        <span className="font-medium" style={{ color: '#1A2332' }}>₹{formatCurrency(formData.existingBaseFare)}</span>
+
+                    <div className="rounded-lg bg-white p-4 space-y-3" style={{ border: '1px solid #E5E7EB' }}>
+                      <h4 className="font-bold" style={{ color: '#1A2332' }}>Cost Breakdown</h4>
+                      <div className="flex justify-between gap-3 text-sm">
+                        <span style={{ color: '#5A6C7D' }}>
+                          {formData.startOdometer || formData.endOdometer
+                            ? `Distance (${totalKm} km × ₹${formatCurrency(Number(formData.ratePerKm) || 0)}/km)`
+                            : 'Distance charge'}
+                        </span>
+                        <span className="font-medium" style={{ color: '#1A2332' }}>₹{formatCurrency(distanceCost)}</span>
                       </div>
-                    )}
-                    {parseFloat(formData.waitingTime) > 0 && (
-                      <div className="flex justify-between text-sm">
-                        <span style={{ color: '#5A6C7D' }}>Waiting: {formData.waitingTime} min × ₹{formatCurrency(WAITING_COST_PER_MIN)}/min</span>
-                        <span className="font-medium" style={{ color: '#1A2332' }}>₹{formatCurrency(waitingCost)}</span>
+                      {formData.existingBaseFare > 0 && !formData.startOdometer && !formData.endOdometer && (
+                        <div className="flex justify-between gap-3 text-sm">
+                          <span style={{ color: '#5A6C7D' }}>Existing trip fare</span>
+                          <span className="font-medium" style={{ color: '#1A2332' }}>₹{formatCurrency(formData.existingBaseFare)}</span>
+                        </div>
+                      )}
+                      {waitingCost > 0 && (
+                        <div className="flex justify-between gap-3 text-sm">
+                          <span style={{ color: '#5A6C7D' }}>Waiting ({formData.waitingTime} min)</span>
+                          <span className="font-medium" style={{ color: '#1A2332' }}>₹{formatCurrency(waitingCost)}</span>
+                        </div>
+                      )}
+                      {formData.selectedServices.map(serviceId => {
+                        const service = AVAILABLE_SERVICES.find(item => item.id === serviceId);
+                        if (!service) return null;
+                        return (
+                          <div key={service.id} className="flex justify-between gap-3 text-sm">
+                            <span style={{ color: '#5A6C7D' }}>
+                              {service.id === 'extra-hours'
+                                ? `${service.name} (${extraHourQuantity?.toFixed(2) ?? '0.00'} × ₹${formatCurrency(Number(formData.servicePrices[service.id]) || 0)}/hr)`
+                                : service.id === 'fuel-charge'
+                                  ? `${service.name} (${fuelQuantity.toFixed(2)} L × ₹${formatCurrency(Number(formData.servicePrices[service.id]) || 0)}/L)`
+                                  : service.name}
+                            </span>
+                            <span className="font-medium" style={{ color: '#1A2332' }}>
+                              ₹{formatCurrency(getServiceAmount(
+                                service.id,
+                                Number(formData.servicePrices[service.id]) || 0,
+                                extraHours,
+                                fuelQuantity,
+                              ))}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      <div className="flex justify-between gap-3 border-t pt-3 text-sm" style={{ borderColor: '#E5E7EB' }}>
+                        <span className="font-medium" style={{ color: '#1A2332' }}>Subtotal</span>
+                        <span className="font-medium" style={{ color: '#1A2332' }}>₹{formatCurrency(subtotal)}</span>
                       </div>
-                    )}
-                    {servicesCost > 0 && (
-                      <div className="flex justify-between text-sm">
-                        <span style={{ color: '#5A6C7D' }}>Additional Services ({formData.selectedServices.length})</span>
-                        <span className="font-medium" style={{ color: '#1A2332' }}>₹{formatCurrency(servicesCost)}</span>
+                      {discountAmount > 0 && (
+                        <div className="flex justify-between gap-3 text-sm text-green-700">
+                          <span>{currentMembership.riderTier === 'official' ? 'Employee' : 'Member'} discount ({discountPct}%)</span>
+                          <span className="font-semibold">− ₹{formatCurrency(discountAmount)}</span>
+                        </div>
+                      )}
+                      {gstIncluded && (
+                        <div className="flex justify-between gap-3 text-sm">
+                          <span style={{ color: '#5A6C7D' }}>GST (5%)</span>
+                          <span className="font-medium" style={{ color: '#1A2332' }}>₹{formatCurrency(gstAmount)}</span>
+                        </div>
+                      )}
+                      {clientPaidToDriver > 0 && (
+                        <div className="flex justify-between gap-3 text-sm text-red-700">
+                          <span>Paid to driver</span>
+                          <span className="font-semibold">− ₹{formatCurrency(clientPaidToDriver)}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between gap-3 border-t pt-3" style={{ borderColor: '#E5E7EB' }}>
+                        <span className="font-bold" style={{ color: '#1A2332' }}>Total Cost</span>
+                        <span className="font-bold text-xl text-green-600">₹{formatCurrency(totalCost)}</span>
                       </div>
-                    )}
-                    <div className="pt-2 mt-2 flex justify-between" style={{ borderTop: '1px solid #E5E7EB' }}>
-                      <span className="font-bold" style={{ color: '#1A2332' }}>Total Cost</span>
-                      <span className="font-bold text-xl text-green-600">₹{formatCurrency(totalCost)}</span>
+                    </div>
+
+                    <div className="rounded-lg bg-white p-4 space-y-2 text-sm" style={{ border: '1px solid #E5E7EB' }}>
+                      <h4 className="font-bold" style={{ color: '#1A2332' }}>Trip Details</h4>
+                      <p style={{ color: '#5A6C7D' }}>Customer: {formData.customerName || 'Not entered'}</p>
+                      <p style={{ color: '#5A6C7D' }}>Route: {formData.fromLocation || 'Pickup'} → {formData.toLocation || 'Drop-off'}</p>
+                      {(currentMembership.memberId || currentMembership.employeeId) && (
+                        <p className="font-medium text-blue-700">
+                          {currentMembership.employeeId ? 'Employee ID' : 'Member ID'}: {currentMembership.membershipId}
+                        </p>
+                      )}
                     </div>
                   </div>
-                </div>
+                </aside>
               </div>
 
               {/* Modal Footer */}
@@ -1617,7 +2418,7 @@ export default function DynamicTripsPage() {
           </div>
         )}
 
-        {assigningTrip && (
+        {/* {assigningTrip && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div className="w-full max-w-lg rounded-xl bg-white shadow-xl">
               <div className="flex items-center justify-between border-b px-6 py-4">
@@ -1707,7 +2508,7 @@ export default function DynamicTripsPage() {
               </div>
             </div>
           </div>
-        )}
+        )} */}
       </div>
     </div>
   );

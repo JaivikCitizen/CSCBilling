@@ -11,12 +11,20 @@ type Customer = {
   email?: string;
   address?: string;
   memberId?: string;
+  employeeId?: string;
   /** URL of the uploaded ID scan; older records may hold a bare number. */
   idProof?: string;
   status: 'active' | 'inactive' | 'banned';
   joinDate?: string;
   totalRides?: number;
   createdAt: string;
+};
+type IdValidation = {
+  identity: string;
+  valid: boolean;
+  name?: string;
+  lookupMs?: number;
+  error?: string;
 };
 
 const STATUS_COLORS = {
@@ -35,6 +43,9 @@ export default function CustomersPage() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [membershipType, setMembershipType] = useState<'member' | 'employee'>('member');
+  const [membershipValidation, setMembershipValidation] = useState<IdValidation | null>(null);
+  const [checkingMembership, setCheckingMembership] = useState(false);
 
   const emptyForm = {
     name: '',
@@ -42,7 +53,7 @@ export default function CustomersPage() {
     email: '',
     password: '',
     address: '',
-    memberId: '',
+    membershipId: '',
     status: 'active' as Customer['status'],
     // Aadhaar / PAN / voter ID scan. The model already had an idProof field
     // documented as "URL or number" but nothing could ever put a file in it.
@@ -65,9 +76,49 @@ export default function CustomersPage() {
 
   useEffect(() => { fetchCustomers(); }, []);
 
+  useEffect(() => {
+    const identity = form.membershipId.trim();
+    if (!showModal || identity.length < 3) {
+      setMembershipValidation(null);
+      setCheckingMembership(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCheckingMembership(true);
+    setMembershipValidation(null);
+    const timeout = window.setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `/api/membership/lookup?type=${membershipType}&id=${encodeURIComponent(identity)}`,
+          { cache: 'no-store', signal: controller.signal },
+        );
+        const result = await response.json();
+        if (response.status === 404) {
+          setMembershipValidation({ identity, valid: false });
+        } else if (!response.ok) {
+          setMembershipValidation({ identity, valid: false, error: result.error || `Could not verify ${membershipType} ID` });
+        } else {
+          setMembershipValidation({ identity, valid: true, name: result.name, lookupMs: result.lookupMs });
+        }
+      } catch (reason) {
+        if (reason instanceof Error && reason.name !== 'AbortError') {
+          setMembershipValidation({ identity, valid: false, error: reason.message });
+        }
+      } finally {
+        if (!controller.signal.aborted) setCheckingMembership(false);
+      }
+    }, 200);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [form.membershipId, membershipType, showModal]);
+
   const openAdd = () => {
     setEditCustomer(null);
     setForm(emptyForm);
+    setMembershipType('member');
     setShowModal(true);
   };
 
@@ -79,10 +130,11 @@ export default function CustomersPage() {
       email: c.email || '',
       password: '',
       address: c.address || '',
-      memberId: c.memberId || '',
+      membershipId: c.memberId || c.employeeId || '',
       idProof: c.idProof || '',
       status: c.status,
     });
+    setMembershipType(c.employeeId && !c.memberId ? 'employee' : 'member');
     setShowModal(true);
   };
 
@@ -91,24 +143,40 @@ export default function CustomersPage() {
       alert('Name and phone are required');
       return;
     }
+    if (duplicateMembershipId) {
+      alert('This member or employee ID is already assigned to a customer');
+      return;
+    }
+    if (
+      form.membershipId.trim() && (checkingMembership || !membershipValidation?.valid
+        || membershipValidation.identity.toLocaleLowerCase() !== form.membershipId.trim().toLocaleLowerCase())
+    ) {
+      alert('Wait for registry verification and enter valid member or employee IDs');
+      return;
+    }
     if ((!editCustomer || form.password) && form.password.trim().length < 6) {
       alert('Password must be at least 6 characters');
       return;
     }
     setSubmitting(true);
     try {
+      const { membershipId, ...customerForm } = form;
+      const membershipFields = membershipType === 'member'
+        ? { memberId: membershipId.trim(), employeeId: '' }
+        : { memberId: '', employeeId: membershipId.trim() };
+      const payload = { ...customerForm, ...membershipFields };
       let res: Response;
       if (editCustomer) {
         res = await fetch('/api/customer', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ _id: editCustomer._id, ...form }),
+          body: JSON.stringify({ _id: editCustomer._id, ...payload }),
         });
       } else {
         res = await fetch('/api/customer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(form),
+          body: JSON.stringify(payload),
         });
       }
       if (!res.ok) {
@@ -153,6 +221,11 @@ export default function CustomersPage() {
   const activeCount = customers.filter(c => c.status === 'active').length;
   const inactiveCount = customers.filter(c => c.status === 'inactive').length;
   const bannedCount = customers.filter(c => c.status === 'banned').length;
+  const normalizeId = (value: string) => value.trim().toLocaleLowerCase();
+  const duplicateMembershipId = form.membershipId.trim()
+    ? customers.find(c => c._id !== editCustomer?._id
+      && [c.memberId, c.employeeId].some(id => id && normalizeId(id) === normalizeId(form.membershipId)))
+    : undefined;
 
   return (
     <div className="min-h-screen p-6" style={{ backgroundColor: '#F8F9FA' }}>
@@ -166,8 +239,8 @@ export default function CustomersPage() {
           <button
             onClick={() => exportToExcel(
               'Customers', 'Customers',
-              ['Name','Phone','Email','Address','Member ID','Status','Joined Date'],
-              customers.map(c => [c.name, c.phone, c.email||'', c.address||'', c.memberId||'', c.status,
+              ['Name','Phone','Email','Address','Member ID','Employee ID','Status','Joined Date'],
+              customers.map(c => [c.name, c.phone, c.email||'', c.address||'', c.memberId||'', c.employeeId||'', c.status,
                 c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-IN') : ''])
             )}
             className="flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium border hover:bg-gray-50 transition-all text-sm"
@@ -305,10 +378,12 @@ export default function CustomersPage() {
                 </div>
 
                 <div className="space-y-2 text-sm">
-                  <div className="flex items-center gap-2" style={{ color: '#5A6C7D' }}>
-                    <Phone className="w-4 h-4 shrink-0" />
-                    <span>{customer.phone}</span>
-                  </div>
+                  {customer.phone && (
+                    <div className="flex items-center gap-2" style={{ color: '#5A6C7D' }}>
+                      <Phone className="w-4 h-4 shrink-0" />
+                      <span>{customer.phone}</span>
+                    </div>
+                  )}
                   {customer.email && (
                     <div className="flex items-center gap-2" style={{ color: '#5A6C7D' }}>
                       <Mail className="w-4 h-4 shrink-0" />
@@ -327,9 +402,9 @@ export default function CustomersPage() {
                   <div className="text-xs" style={{ color: '#9CA3AF' }}>
                     Joined {customer.createdAt ? new Date(customer.createdAt).toLocaleDateString('en-IN') : 'N/A'}
                   </div>
-                  {customer.memberId && (
+                  {(customer.memberId || customer.employeeId) && (
                     <div className="text-xs font-medium px-2 py-0.5 rounded" style={{ background: '#F3F4F6', color: '#6B7280' }}>
-                      #{customer.memberId}
+                      {customer.employeeId ? `Employee #${customer.employeeId}` : `Member #${customer.memberId}`}
                     </div>
                   )}
                 </div>
@@ -426,31 +501,64 @@ export default function CustomersPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Member ID</label>
+                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>ID type</label>
+                  <select
+                    value={membershipType}
+                    onChange={e => {
+                      setMembershipType(e.target.value as 'member' | 'employee');
+                      setForm({ ...form, membershipId: '' });
+                      setMembershipValidation(null);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-lg border text-sm"
+                    style={{ borderColor: '#E5E7EB', color: '#1A2332' }}
+                  >
+                    <option value="member">Member ID</option>
+                    <option value="employee">Employee ID</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>
+                    {membershipType === 'member' ? 'Member ID (optional)' : 'Employee ID (optional)'}
+                  </label>
                   <input
                     type="text"
-                    value={form.memberId}
-                    onChange={e => setForm({ ...form, memberId: e.target.value })}
-                    placeholder="MEM001"
+                    value={form.membershipId}
+                    onChange={e => setForm({ ...form, membershipId: e.target.value })}
+                    placeholder={membershipType === 'member' ? 'Enter member ID' : 'Enter employee ID'}
                     className="w-full px-3 py-2.5 rounded-lg border text-sm"
                     style={{ borderColor: '#E5E7EB', color: '#1A2332' }}
                   />
+                  {form.membershipId.trim() && (
+                    <p className={`mt-1 text-xs ${duplicateMembershipId || (membershipValidation && !membershipValidation.valid) ? 'text-red-600' : 'text-green-700'}`}>
+                      {duplicateMembershipId
+                        ? `Already assigned to ${duplicateMembershipId.name}`
+                        : checkingMembership
+                          ? `Checking ${membershipType} registry…`
+                          : membershipValidation?.identity.toLocaleLowerCase() === normalizeId(form.membershipId)
+                            ? membershipValidation.valid
+                              ? `Verified ${membershipType}: ${membershipValidation.name} · ${membershipValidation.lookupMs} ms`
+                              : membershipValidation.error || `${membershipType === 'member' ? 'Member' : 'Employee'} ID not found in registry`
+                            : form.membershipId.trim().length < 3
+                              ? 'Enter at least 3 characters to verify'
+                              : `Waiting for ${membershipType} registry check`}
+                    </p>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Status</label>
-                  <select
-                    value={form.status}
-                    onChange={e => setForm({ ...form, status: e.target.value as Customer['status'] })}
-                    className="w-full px-3 py-2.5 rounded-lg border text-sm capitalize"
-                    style={{ borderColor: '#E5E7EB', color: '#1A2332' }}
-                  >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                    <option value="banned">Banned</option>
-                  </select>
-                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Status</label>
+                <select
+                  value={form.status}
+                  onChange={e => setForm({ ...form, status: e.target.value as Customer['status'] })}
+                  className="w-full px-3 py-2.5 rounded-lg border text-sm capitalize"
+                  style={{ borderColor: '#E5E7EB', color: '#1A2332' }}
+                >
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                  <option value="banned">Banned</option>
+                </select>
               </div>
             </div>
 

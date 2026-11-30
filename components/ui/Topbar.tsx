@@ -5,7 +5,7 @@ import { Car, Users, TrendingUp, DollarSign, AlertCircle, Menu, Bell, Search, Se
 
 export default function Topbar({ sidebarOpen, setSidebarOpen, user }: { sidebarOpen: boolean; setSidebarOpen: any; user: any }) {
   return (
-    <div className="fixed top-0 left-0 right-0 h-16 bg-white flex items-center px-4 md:px-6 z-50 shadow-sm" style={{ borderBottom: '1px solid #E5E7EB' }}>
+    <div className="no-print fixed top-0 left-0 right-0 h-16 bg-white flex items-center px-4 md:px-6 z-50 shadow-sm" style={{ borderBottom: '1px solid #E5E7EB' }}>
         <button
           type="button"
           aria-label={sidebarOpen ? 'Close navigation' : 'Open navigation'}

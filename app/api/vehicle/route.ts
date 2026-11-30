@@ -56,6 +56,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const fuelEfficiency = body.fuelEfficiency == null || body.fuelEfficiency === ''
+      ? null
+      : Number(body.fuelEfficiency);
+    if (fuelEfficiency !== null && (!Number.isFinite(fuelEfficiency) || fuelEfficiency <= 0)) {
+      return NextResponse.json({ error: 'Fuel efficiency must be a positive number' }, { status: 400 });
+    }
+
     const vehicle = await Vehicle.create({
       name: body.name,
       plate: body.plate,
@@ -65,6 +72,7 @@ export async function POST(req: NextRequest) {
       color: body.color || '',
       fuelType: body.fuelType || '',
       mileage: body.mileage || '0 km',
+      fuelEfficiency,
 
       insurance: body.insurance || '',
       insuranceExpiry: new Date(body.insuranceExpiry),

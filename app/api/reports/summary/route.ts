@@ -186,6 +186,10 @@ export async function GET(req: NextRequest) {
       ),
 
       byVehicle: byVehicle.map((v) => ({
+        key: JSON.stringify([
+          v._id.vehicleId ? String(v._id.vehicleId) : null,
+          v._id.code ?? null,
+        ]),
         vehicleId: v._id.vehicleId,
         code: (() => {
           const vehicle = v._id.vehicleId

@@ -27,7 +27,7 @@ type Summary = {
   byMonth: { month: string; takings: number; fuel: number; toll: number; net: number; duties: number }[];
   byDriver: { driverId: string; name: string; takings: number; net: number; duties: number; worked: number; perDuty: number }[];
   byChannel: Record<string, number>;
-  byVehicle: { code: string; fuelCost: number; avgMileage: number | null; fills: number }[];
+  byVehicle: { key: string; code: string; fuelCost: number; avgMileage: number | null; fills: number }[];
   needsAttention: {
     discrepancies: number; conflicts: number;
     driversNeedingProfile: number; vehiclesNeedingProfile: number;
@@ -235,8 +235,8 @@ export default function Dashboard() {
         <Panel title="Fuel by vehicle" subtitle="spend and measured mileage">
           {byVehicle.length === 0 ? <Empty>No fuel logged yet.</Empty> : (
             <div className="space-y-3">
-              {byVehicle.map((v) => (
-                <div key={v.code} className="flex items-center justify-between text-sm">
+              {byVehicle.map((v, index) => (
+                <div key={v.key || `${v.code}-${index}`} className="flex items-center justify-between text-sm">
                   <div className="flex items-center gap-2">
                     <Car className="w-4 h-4 text-gray-400" />
                     <span className="font-medium text-gray-900">{v.code}</span>

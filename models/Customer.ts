@@ -6,7 +6,7 @@ const CustomerSchema = new Schema<ICustomer>(
   {
     companyId: { type: Schema.Types.ObjectId, ref: "CompanyAdmin", required: false },
     name: { type: String, required: true },
-    phone: { type: String, required: true, unique: true },
+    phone: { type: String, required: false, unique: true, sparse: true },
     email: { type: String, required: false, sparse: true, unique: true },
 
     // Set only when the customer self-registered through the public website / mobile app.
@@ -20,6 +20,7 @@ const CustomerSchema = new Schema<ICustomer>(
     },
 
     memberId: { type: String, required: false },
+    employeeId: { type: String, required: false },
     idProof: { type: String, required: false },
     feedback: { type: String, required: false },
 
@@ -38,6 +39,10 @@ const CustomerSchema = new Schema<ICustomer>(
 );
 
 CustomerSchema.index({ companyId: 1, phone: 1 });
+
+if (mongoose.models.Customer?.schema.path("phone")?.isRequired) {
+  mongoose.deleteModel("Customer");
+}
 
 const Customer =
   (mongoose.models.Customer as mongoose.Model<ICustomer>) ||

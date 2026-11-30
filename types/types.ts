@@ -10,6 +10,7 @@ export interface IVehicle {
   color: string;
   fuelType: string;
   mileage: string;
+  fuelEfficiency?: number | null;
 
   /** Last 4 digits of the plate — how the fuel and duty books identify a car. */
   shortCode?: string;
@@ -102,12 +103,13 @@ export interface ICustomer {
     id?: mongoose.Types.ObjectId;
   companyId?: mongoose.Types.ObjectId;  // tenant — set for self-signup via public site
   name: string;
-  phone: string;
+  phone?: string;
   email?: string;
   passwordHash?: string;                  // present when customer self-registered with a password
   status: 'active' | 'inactive' | 'banned';
 
   memberId?: string; // optional
+  employeeId?: string; // optional
   idProof?: string;  // optional (Aadhaar, PAN, Voter ID URL/number)
   feedback?: string; // optional user feedback
 
@@ -122,6 +124,7 @@ export interface ITrip {
   tripNumber: string;
 
   customer: {
+    id?: mongoose.Types.ObjectId;
     name: string;
     phone: string;
   };
@@ -165,10 +168,14 @@ export interface ITrip {
       id: string;
       name: string;
       price: number;
+      quantity?: number;
+      rate?: number;
+      mileage?: number;
     }[];
     subtotal: number;
     tax: number;
     discount: number;
+    clientPaidToDriver?: number;
     totalFare: number;
   };
 

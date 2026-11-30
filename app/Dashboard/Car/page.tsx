@@ -14,6 +14,8 @@ interface Vehicle {
   color: string;
   fuelType: string;
   mileage: string;
+  fuelEfficiency?: number | null;
+  avgMileage?: number | null;
   insurance: string;
   // Nullable: vehicles carried over from the paper books have no recorded dates.
   insuranceExpiry: string | null;
@@ -52,6 +54,7 @@ export default function VehiclesPage() {
     color: '',
     fuelType: '',
     mileage: '0 km',
+    fuelEfficiency: '',
     insurance: '',
     insuranceExpiry: '',
     pollution: '',
@@ -141,6 +144,7 @@ export default function VehiclesPage() {
       color: '',
       fuelType: '',
       mileage: '0 km',
+      fuelEfficiency: '',
       insurance: '',
       insuranceExpiry: '',
       pollution: '',
@@ -169,6 +173,7 @@ export default function VehiclesPage() {
       color: vehicle.color || '',
       fuelType: vehicle.fuelType || '',
       mileage: vehicle.mileage || '0 km',
+      fuelEfficiency: vehicle.fuelEfficiency != null ? String(vehicle.fuelEfficiency) : '',
       insurance: vehicle.insurance || '',
       insuranceExpiry: vehicle.insuranceExpiry ? new Date(vehicle.insuranceExpiry).toISOString().split('T')[0] : '',
       pollution: vehicle.pollution || '',
@@ -209,6 +214,7 @@ export default function VehiclesPage() {
         pollutionExpiry: formData.pollutionExpiry || null,
         fitnessExpiry: formData.fitnessExpiry || null,
         currentOdometer: formData.currentOdometer === '' ? null : Number(formData.currentOdometer),
+        fuelEfficiency: formData.fuelEfficiency === '' ? null : Number(formData.fuelEfficiency),
         totalEarnings: Number(formData.totalEarnings),
         monthlyEarnings: Number(formData.monthlyEarnings),
         totalTrips: Number(formData.totalTrips)
@@ -238,6 +244,7 @@ export default function VehiclesPage() {
         color: '',
         fuelType: '',
         mileage: '0 km',
+        fuelEfficiency: '',
         insurance: '',
         insuranceExpiry: '',
         pollution: '',
@@ -353,8 +360,9 @@ export default function VehiclesPage() {
           <button
             onClick={() => exportToExcel(
               'Vehicles', 'Fleet',
-              ['Name','Plate','Model','Year','Status','Color','Fuel Type','RC Number','Insurance Expiry','Pollution Expiry','Fitness Expiry','Assigned Driver','Total Earnings','Monthly Earnings','Total Trips'],
-              vehicles.map(v => [v.name, v.plate, v.model, v.year, v.status, v.color, v.fuelType, v.rcNumber,
+              ['Name','Plate','Model','Year','Status','Color','Fuel Type','Odometer (km)','Fuel Efficiency (km/L)','RC Number','Insurance Expiry','Pollution Expiry','Fitness Expiry','Assigned Driver','Total Earnings','Monthly Earnings','Total Trips'],
+              vehicles.map(v => [v.name, v.plate, v.model, v.year, v.status, v.color, v.fuelType, v.mileage, v.fuelEfficiency ?? v.avgMileage ?? '',
+                v.rcNumber,
                 v.insuranceExpiry ? new Date(v.insuranceExpiry).toLocaleDateString('en-IN') : '',
                 v.pollutionExpiry ? new Date(v.pollutionExpiry).toLocaleDateString('en-IN') : '',
                 v.fitnessExpiry ? new Date(v.fitnessExpiry).toLocaleDateString('en-IN') : '',
@@ -487,7 +495,7 @@ export default function VehiclesPage() {
                   </div>
 
                   <div className="pt-4 mb-4" style={{ borderTop: '1px solid #E5E7EB' }}>
-                    <div className="grid grid-cols-3 gap-4">
+                    <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
                       <div>
                         <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>Trips</p>
                         <p className="text-sm font-bold" style={{ color: '#1A2332' }}>{vehicle.totalTrips}</p>
@@ -497,8 +505,16 @@ export default function VehiclesPage() {
                         <p className="text-sm font-bold" style={{ color: '#1A2332' }}>{vehicle.year}</p>
                       </div>
                       <div>
-                        <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>Mileage</p>
+                        <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>Odometer</p>
                         <p className="text-sm font-bold" style={{ color: '#1A2332' }}>{vehicle.mileage}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>Fuel Efficiency</p>
+                        <p className="text-sm font-bold" style={{ color: '#1A2332' }}>
+                          {vehicle.fuelEfficiency || vehicle.avgMileage
+                            ? `${vehicle.fuelEfficiency || vehicle.avgMileage} km/L`
+                            : 'Not set'}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -632,7 +648,7 @@ export default function VehiclesPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Mileage</label>
+                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Odometer (km)</label>
                   <input
                     type="text"
                     value={formData.mileage}
@@ -641,6 +657,23 @@ export default function VehiclesPage() {
                     className="w-full px-3 py-2.5 rounded-lg"
                     style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
                   />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Fuel Efficiency (km/L)</label>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={formData.fuelEfficiency}
+                    onChange={(e) => setFormData({ ...formData, fuelEfficiency: e.target.value })}
+                    placeholder="15"
+                    className="w-full px-3 py-2.5 rounded-lg"
+                    style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                  />
+                  <p className="mt-1 text-xs" style={{ color: '#6B7280' }}>
+                    Used for trip fuel charges. Odometer reading is stored separately.
+                  </p>
                 </div>
 
                 <div>

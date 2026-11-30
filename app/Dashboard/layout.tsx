@@ -65,7 +65,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           type="button"
           aria-label="Close navigation"
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 top-16 z-30 bg-black/30 md:hidden"
+          className="no-print fixed inset-0 top-16 z-30 bg-black/30 md:hidden"
         />
       )}
       <Sidebar
@@ -78,7 +78,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <main
         className={`dashboard-content min-w-0 max-w-full px-4 pt-20 transition-all duration-300 md:px-8 ${
-          sidebarOpen ? 'md:ml-52' : 'md:ml-16'
+          sidebarOpen ? 'md:ml-56' : 'md:ml-16'
         }`}
       >
         {children}

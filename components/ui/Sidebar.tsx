@@ -19,6 +19,7 @@ import {
   Wrench,
   Lightbulb,
   BookText,
+  GraduationCap,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -37,6 +38,8 @@ const menuItems = [
   { label: 'Fuel & CNG', href: '/Dashboard/Fuel', icon: Fuel },
   { label: 'Repairs', href: '/Dashboard/Repairs', icon: Wrench },
   { label: 'Customers', href: '/Dashboard/Customers', icon: UserCheck },
+  { label: 'School', href: '/Dashboard/School', icon: GraduationCap },
+  { label: 'Members & Employees', href: '/Dashboard/Members', icon: Users },
   { label: 'Cash Book', href: '/Dashboard/CashBook', icon: BookText },
   { label: 'Finance', href: '/Dashboard/Finance', icon: DollarSign },
   { label: 'Salary', href: '/Dashboard/Salary', icon: Wallet },
@@ -59,8 +62,8 @@ export default function Sidebar({ sidebarOpen, onNavigate }: SidebarProps) {
 
   return (
     <aside
-      className={`fixed left-0 top-16 bottom-0 h-[calc(100dvh-4rem)] bg-white transition-all duration-300 z-40 shadow-xl md:top-0 md:h-screen md:shadow-none
-        ${sidebarOpen ? 'w-52 translate-x-0' : 'w-52 -translate-x-full md:w-16 md:translate-x-0'}
+      className={`no-print fixed left-0 top-16 bottom-0 h-[calc(100dvh-4rem)] bg-white transition-all duration-300 z-40 shadow-xl md:top-0 md:h-screen md:shadow-none
+        ${sidebarOpen ? 'w-60 translate-x-0' : 'w-52 -translate-x-full md:w-16 md:translate-x-0'}
       `}
       style={{ borderRight: '1px solid #b1b7bd' }}
     >

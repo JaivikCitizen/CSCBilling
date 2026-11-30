@@ -6,6 +6,7 @@ import Trip from '@/models/Trip';
 import { resolveCompanyId } from '@/lib/tenant';
 import { advanceWave } from '@/lib/dispatch';
 import { makeRideOtps } from '@/lib/otp';
+import { ensureMembershipIndexes, findMembership } from '@/lib/membershipRegistry';
 
 /**
  * Customer ride bookings — the entry point into driver dispatch.
@@ -73,13 +74,45 @@ export async function POST(req: Request) {
     ).trim();
     const requestedTier = ['public', 'member', 'official'].includes(body?.riderTier)
       ? body.riderTier
-      : requestedEmployeeId
-        ? 'official'
-        : requestedMemberId
-          ? 'member'
-          : 'public';
-    const memberId = requestedTier === 'member' ? requestedMemberId || customer.memberId || '' : '';
-    const employeeId = requestedTier === 'official' ? requestedEmployeeId || requestedMemberId : '';
+      : undefined;
+    const membershipType = requestedEmployeeId
+      ? 'employee'
+      : requestedMemberId
+        ? requestedTier === 'official' ? 'employee' : 'member'
+        : requestedTier === 'public'
+          ? null
+          : requestedTier === 'official'
+            ? 'employee'
+            : requestedTier === 'member'
+              ? 'member'
+              : customer.employeeId ? 'employee' : customer.memberId ? 'member' : null;
+    const requestedIdentity = membershipType === 'employee'
+      ? requestedEmployeeId || (requestedTier === 'official' ? requestedMemberId : '') || customer.employeeId || ''
+      : membershipType === 'member'
+        ? requestedMemberId || customer.memberId || ''
+        : '';
+    if (membershipType && !requestedIdentity && requestedTier && requestedTier !== 'public') {
+      return NextResponse.json(
+        { success: false, error: 'A member or employee ID is required for this discount tier' },
+        { status: 400, headers: CORS },
+      );
+    }
+    let membership = null;
+    if (membershipType && requestedIdentity) {
+      await ensureMembershipIndexes();
+      membership = await findMembership(membershipType, requestedIdentity);
+      if (!membership && (requestedMemberId || requestedEmployeeId)) {
+        return NextResponse.json(
+          { success: false, error: `No registered ${membershipType} found with ID ${requestedIdentity}` },
+          { status: 400, headers: CORS },
+        );
+      }
+    }
+    const memberId = membership?.type === 'member' ? membership.identity : '';
+    const employeeId = membership?.type === 'employee' ? membership.identity : '';
+    const riderTier = membership?.type === 'employee'
+      ? 'official'
+      : membership?.type === 'member' ? 'member' : 'public';
 
     const hasPickupFix = Number.isFinite(Number(pickup.lat)) && Number.isFinite(Number(pickup.lng));
     const hasDropFix = Number.isFinite(Number(dropoff.lat)) && Number.isFinite(Number(dropoff.lng));
@@ -110,7 +143,7 @@ export async function POST(req: Request) {
       },
       pricing: {
         tripKind: body?.tripKind ?? 'city_one_way',
-        riderTier: requestedTier,
+        riderTier,
         ...(memberId ? { memberId } : {}),
         ...(employeeId ? { employeeId } : {}),
         rateVersion: body?.rateVersion ?? null,

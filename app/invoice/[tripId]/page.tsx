@@ -100,11 +100,76 @@ export default function InvoicePage({ params }: { params: Promise<{ tripId: stri
     <>
       {/* Print-specific styles */}
       <style>{`
+        @page { size: A4; margin: 6mm; }
         @media print {
           .no-print { display: none !important; }
-          body { margin: 0; }
-          #invoice-content { box-shadow: none !important; }
-          .invoice-shell-main { margin: 0 !important; padding: 0 !important; }
+          html, body {
+            width: 100% !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #fff !important;
+          }
+          .invoice-shell-main {
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+          .invoice-shell-main > div { padding: 0 !important; }
+          #invoice-content {
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            box-sizing: border-box !important;
+            font-size: 9.5px !important;
+            line-height: 1.25 !important;
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+          #invoice-content .invoice-header { padding: 8px 14px !important; }
+          #invoice-content .invoice-body { padding: 10px 14px !important; }
+          #invoice-content .invoice-cards,
+          #invoice-content .invoice-route,
+          #invoice-content .invoice-distance,
+          #invoice-content .invoice-metrics,
+          #invoice-content .invoice-charges,
+          #invoice-content .invoice-notes { margin-bottom: 6px !important; }
+          #invoice-content .invoice-qr { margin-bottom: 0 !important; }
+          #invoice-content .invoice-cards { gap: 8px !important; }
+          #invoice-content .invoice-cards > div,
+          #invoice-content .invoice-route,
+          #invoice-content .invoice-metrics,
+          #invoice-content .invoice-qr { padding: 6px 8px !important; }
+          #invoice-content .invoice-cards > div { padding: 7px 9px !important; }
+          #invoice-content .invoice-route { gap: 10px !important; }
+          #invoice-content .invoice-metrics { gap: 5px !important; }
+          #invoice-content .invoice-charges { width: 100% !important; }
+          #invoice-content .invoice-charges table {
+            display: table !important;
+            width: 100% !important;
+            min-width: 100% !important;
+            table-layout: fixed !important;
+            margin-bottom: 0 !important;
+          }
+          #invoice-content .invoice-charges th,
+          #invoice-content .invoice-charges td { padding: 4px 7px !important; }
+          #invoice-content .invoice-header img { width: 52px !important; height: 52px !important; }
+          #invoice-content .invoice-qr img { width: 74px !important; height: 74px !important; }
+          #invoice-content .invoice-notes { padding: 7px 10px !important; font-size: 9.5px !important; line-height: 1.3 !important; }
+          #invoice-content .invoice-footer { padding-top: 6px !important; }
+          #invoice-content .invoice-footer > div:last-child > div:first-child { height: 18px !important; }
+          #invoice-content .invoice-footer > div:last-child { min-width: 140px !important; }
+          #invoice-content tr { break-inside: avoid; page-break-inside: avoid; }
+          .invoice-table-scroll { overflow: visible !important; }
+        }
+        @media screen and (max-width: 640px) {
+          #invoice-content .invoice-header-row { flex-direction: column !important; }
+          #invoice-content .invoice-header-brand { justify-content: center; }
+          #invoice-content .invoice-header-meta { text-align: center !important; }
+          #invoice-content .invoice-status { margin-top: 6px !important; }
         }
       `}</style>
 

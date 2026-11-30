@@ -6,6 +6,83 @@ import Driver from "@/models/Driver"
 import Vehicle from "@/models/Vehicle"
 import { Customer } from "@/models/Customer"
 import { verifyToken } from "@/lib/jwt"
+import { ensureMembershipIndexes, findMembership } from "@/lib/membershipRegistry"
+import {
+  getTripAmountDue,
+  getTripDiscountAmount,
+  getTripGstTaxableAmount,
+} from "@/lib/tripPricing"
+
+const resolveMembership = async (
+  customer: { status?: string; memberId?: string; employeeId?: string } | null,
+  requestedMemberId: unknown,
+  requestedEmployeeId: unknown,
+) => {
+  const memberIdInput = String(requestedMemberId ?? "").trim()
+  const employeeIdInput = String(requestedEmployeeId ?? "").trim()
+  if (memberIdInput && employeeIdInput) {
+    return { error: "Provide either a member ID or an employee ID, not both" }
+  }
+
+  const active = customer?.status === "active"
+  const requestedIdentity = memberIdInput || employeeIdInput
+  const fallbackEmployeeId = active ? String(customer?.employeeId ?? "").trim() : ""
+  const fallbackMemberId = active ? String(customer?.memberId ?? "").trim() : ""
+  const identity = requestedIdentity || fallbackEmployeeId || fallbackMemberId
+  if (!identity) {
+    return { riderTier: "public" as const, memberId: "", employeeId: "", discountPct: 0 }
+  }
+  if (customer && !active) {
+    return { error: "Membership discounts are only available for active customers" }
+  }
+
+  await ensureMembershipIndexes()
+  const type = employeeIdInput || (!memberIdInput && fallbackEmployeeId) ? "employee" : "member"
+  const match = await findMembership(type, identity)
+  if (!match) {
+    return { error: `No registered ${type} found with ID ${identity}` }
+  }
+
+  return {
+    riderTier: match.type === "employee" ? "official" as const : "member" as const,
+    memberId: match.type === "member" ? match.identity : "",
+    employeeId: match.type === "employee" ? match.identity : "",
+    discountPct: match.discountPct,
+  }
+}
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+const getTripCreateErrorMessage = (error: unknown) => {
+  if (error instanceof Error && error.name === "ValidationError") {
+    return error.message
+  }
+
+  if (
+    error
+    && typeof error === "object"
+    && "code" in error
+    && error.code === 11000
+  ) {
+    const keyValue = "keyValue" in error
+      && error.keyValue
+      && typeof error.keyValue === "object"
+      ? error.keyValue
+      : null
+
+    if (keyValue && "phone" in keyValue) {
+      return keyValue.phone == null || keyValue.phone === ""
+        ? "Customer phone index needs updating to allow optional phone numbers. Run npm run migrate:customer-phone-index once."
+        : "A customer with this phone number already exists. Select the existing customer instead."
+    }
+
+    return "A record with the same unique value already exists. Check the trip details and try again."
+  }
+
+  return process.env.NODE_ENV === "development" && error instanceof Error
+    ? error.message
+    : "Failed to create trip"
+}
 
 /* =========================
    Helper — get companyId from JWT cookie
@@ -60,10 +137,74 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json()
-    const totalFare = Number(body.charges?.totalFare ?? body.fare) || 0
+    /* --- Customer lookup or create --- */
+    const customerId = String(body.customer?.id ?? "")
+    const memberIdInput = String(body.memberId ?? "").trim()
+    const employeeIdInput = String(body.employeeId ?? "").trim()
+    if (memberIdInput && employeeIdInput) {
+      return NextResponse.json({ error: "Provide either a member ID or an employee ID, not both" }, { status: 400 })
+    }
+
+    let customer = customerId && Types.ObjectId.isValid(customerId)
+      ? await Customer.findById(customerId)
+      : null
+    if (customerId && !customer) {
+      return NextResponse.json({ error: "Selected customer was not found" }, { status: 400 })
+    }
+
+    let customerName = String(body.customer?.name ?? "").trim()
+    let customerPhone = String(body.customer?.phone ?? "").replace(/\s+/g, "")
+    if (!customer && (memberIdInput || employeeIdInput)) {
+      await ensureMembershipIndexes()
+      const membershipRecord = await findMembership(
+        employeeIdInput ? "employee" : "member",
+        employeeIdInput || memberIdInput,
+      )
+      if (!membershipRecord) {
+        return NextResponse.json({ error: "Member or employee ID was not found in the registry" }, { status: 400 })
+      }
+      customerName ||= membershipRecord.name
+      if (!customerPhone && "mobileNo" in membershipRecord) {
+        customerPhone = String(membershipRecord.mobileNo || "").replace(/\s+/g, "")
+      }
+      const identityFilter = employeeIdInput
+        ? { employeeId: { $regex: `^${escapeRegex(employeeIdInput)}$`, $options: "i" } }
+        : { memberId: { $regex: `^${escapeRegex(memberIdInput)}$`, $options: "i" } }
+      customer = await Customer.findOne(identityFilter)
+    }
+    if (!customer && customerPhone) {
+      customer = await Customer.findOne({ phone: customerPhone })
+    }
+    if (!customerName && !customer?.name) {
+      return NextResponse.json({ error: "Customer name is required" }, { status: 400 })
+    }
+
+    const membership = await resolveMembership(customer, body.memberId, body.employeeId)
+    if ("error" in membership) {
+      return NextResponse.json({ error: membership.error }, { status: 400 })
+    }
+
+    const chargesInput = body.charges || {}
+    const subtotal = Math.max(0, Number(chargesInput.subtotal ?? chargesInput.totalFare ?? body.fare) || 0)
+    const waitingCost = Math.max(0, Number(chargesInput.waitingCost ?? body.waitingCost) || 0)
+    const additionalServices = Array.isArray(chargesInput.additionalServices)
+      ? chargesInput.additionalServices
+      : Array.isArray(body.additionalServices) ? body.additionalServices : []
+    const discount = getTripDiscountAmount(subtotal, waitingCost, additionalServices, membership.discountPct)
+    const gstRate = additionalServices.some((service: { id?: string }) => service?.id === "fuel-charge")
+      ? 5
+      : Number(chargesInput.gstRate) === 5 ? 5 : 0
+    const tax = Math.round(getTripGstTaxableAmount(subtotal, discount, additionalServices) * gstRate) / 100
+    const grossTotal = Math.max(0, subtotal - discount) + tax
+    const clientPaidToDriver = Number(chargesInput.clientPaidToDriver ?? 0)
+    if (!Number.isFinite(clientPaidToDriver) || clientPaidToDriver < 0 || clientPaidToDriver > grossTotal) {
+      return NextResponse.json({ error: "Amount paid to the driver must be between 0 and the trip total" }, { status: 400 })
+    }
+    const totalFare = getTripAmountDue(grossTotal, clientPaidToDriver)
     const paymentInput = body.payment || {}
     const paymentMethod = paymentInput.method || body.paymentMethod || "cash"
-    const paymentStatus = paymentInput.status || "pending"
+    const requestedPaymentStatus = paymentInput.status || "pending"
+    const paymentStatus = totalFare === 0 ? "paid" : requestedPaymentStatus
     const onlineMethod = paymentInput.onlineMethod || (
       ["upi", "card", "wallet"].includes(paymentMethod) ? paymentMethod : undefined
     )
@@ -72,7 +213,7 @@ export async function POST(req: Request) {
 
     if (
       !["cash", "upi", "card", "wallet", "mixed"].includes(paymentMethod)
-      || !["pending", "paid"].includes(paymentStatus)
+      || !["pending", "paid"].includes(requestedPaymentStatus)
       || (paymentMethod !== "cash" && !["upi", "card", "wallet"].includes(onlineMethod))
     ) {
       return NextResponse.json({ error: "Invalid payment status or method" }, { status: 400 })
@@ -85,6 +226,9 @@ export async function POST(req: Request) {
       } else if (paymentMethod !== "mixed") {
         cashAmount = 0
         onlineAmount = totalFare
+      } else if (totalFare === 0) {
+        cashAmount = 0
+        onlineAmount = 0
       } else if (
         cashAmount <= 0
         || onlineAmount <= 0
@@ -95,19 +239,6 @@ export async function POST(req: Request) {
     } else {
       cashAmount = 0
       onlineAmount = 0
-    }
-
-    /* --- Customer lookup or create --- */
-    const customerId = body.customer?.id
-    let customer = customerId && Types.ObjectId.isValid(String(customerId))
-      ? await Customer.findById(customerId)
-      : await Customer.findOne({ phone: body.customer?.phone })
-    if (!customer) {
-      customer = await Customer.create({
-        name: body.customer?.name || "Guest",
-        phone: body.customer?.phone || "",
-        address: body.customer?.address || "",
-      })
     }
 
     /* --- Driver & Vehicle --- */
@@ -121,13 +252,30 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid driver or vehicle" }, { status: 400 })
     }
 
+    if (!customer && customerPhone) {
+      customer = await Customer.create({
+        name: customerName,
+        phone: customerPhone,
+        address: body.customer?.address || "",
+        ...(membership.memberId ? { memberId: membership.memberId } : {}),
+        ...(membership.employeeId ? { employeeId: membership.employeeId } : {}),
+      })
+    }
+
     /* --- Create Trip --- */
     const trip = await Trip.create({
       companyId,
       customer: {
-        id: customer._id,
-        name: customer.name,
-        phone: customer.phone,
+        ...(customer ? { id: customer._id } : {}),
+        name: customer?.name || customerName,
+        phone: customer?.phone || customerPhone,
+      },
+      ...(membership.memberId ? { memberId: membership.memberId } : {}),
+      ...(membership.employeeId ? { employeeId: membership.employeeId } : {}),
+      pricing: {
+        riderTier: membership.riderTier,
+        ...(membership.memberId ? { memberId: membership.memberId } : {}),
+        ...(membership.employeeId ? { employeeId: membership.employeeId } : {}),
       },
       driver: {
         driverId: driver._id,
@@ -146,9 +294,11 @@ export async function POST(req: Request) {
       },
       timing: {
         tripDate: body.timing?.tripDate || body.tripDate || new Date(),
+        endDate: body.timing?.endDate || body.timing?.tripDate || body.tripDate || new Date(),
         startTime: body.timing?.startTime || body.tripTime || new Date().toLocaleTimeString("en-IN"),
         endTime: body.timing?.endTime || undefined,
       },
+      tripType: body.tripType || "One Way",
       odometer: {
         start: Number(body.odometer?.start ?? body.startOdometer) || 0,
         end: Number(body.odometer?.end ?? body.endOdometer) || 0,
@@ -159,9 +309,14 @@ export async function POST(req: Request) {
         distanceCost: Number(body.charges?.distanceCost ?? body.distanceCost) || 0,
         waitingMinutes: Number(body.charges?.waitingMinutes ?? body.waitingTime) || 0,
         waitingCost: Number(body.charges?.waitingCost ?? body.waitingCost) || 0,
-        additionalServices: body.charges?.additionalServices || body.additionalServices || [],
-        subtotal: Number(body.charges?.subtotal ?? body.fare) || 0,
-        totalFare: Number(body.charges?.totalFare ?? body.fare) || 0,
+        additionalServices,
+        subtotal,
+        tax,
+        gstRate,
+        discount,
+        discountRate: membership.discountPct,
+        clientPaidToDriver,
+        totalFare,
       },
       payment: {
         method: paymentMethod,
@@ -180,7 +335,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ trip }, { status: 201 })
   } catch (err) {
     console.error("POST /api/trip error:", err)
-    return NextResponse.json({ error: "Failed to create trip" }, { status: 500 })
+    return NextResponse.json({ error: getTripCreateErrorMessage(err) }, { status: 500 })
   }
 }
 
@@ -329,17 +484,18 @@ export async function PUT(req: Request) {
 
     if (body.payment) {
       const paymentMethod = body.payment.method
-      const paymentStatus = body.payment.status
+      const requestedPaymentStatus = body.payment.status
       const onlineMethod = body.payment.onlineMethod || (
         ["upi", "card", "wallet"].includes(paymentMethod) ? paymentMethod : undefined
       )
       const totalFare = Number(body.charges?.totalFare ?? trip.charges.totalFare) || 0
+      const paymentStatus = totalFare === 0 ? "paid" : requestedPaymentStatus
       let cashAmount = Number(body.payment.cashAmount) || 0
       let onlineAmount = Number(body.payment.onlineAmount) || 0
 
       if (
         !["cash", "upi", "card", "wallet", "mixed"].includes(paymentMethod)
-        || !["pending", "paid"].includes(paymentStatus)
+        || !["pending", "paid"].includes(requestedPaymentStatus)
         || (paymentMethod !== "cash" && !["upi", "card", "wallet"].includes(onlineMethod))
       ) {
         return NextResponse.json({ error: "Invalid payment status or method" }, { status: 400 })
@@ -352,6 +508,9 @@ export async function PUT(req: Request) {
         } else if (paymentMethod !== "mixed") {
           cashAmount = 0
           onlineAmount = totalFare
+        } else if (totalFare === 0) {
+          cashAmount = 0
+          onlineAmount = 0
         } else if (
           cashAmount <= 0
           || onlineAmount <= 0
@@ -375,33 +534,81 @@ export async function PUT(req: Request) {
 
     let assignedDriverId: Types.ObjectId | null = null
     let assignedVehicleId: Types.ObjectId | null = null
+    let clearCustomerReference = false
     if (isFormUpdate) {
       const customerId = String(body.customer?.id ?? "")
       const driverId = String(body.driver?.driverId ?? "")
       const vehicleId = String(body.vehicle?.vehicleId ?? "")
       if (
-        !Types.ObjectId.isValid(customerId)
+        (customerId && !Types.ObjectId.isValid(customerId))
         || !Types.ObjectId.isValid(driverId)
         || !Types.ObjectId.isValid(vehicleId)
       ) {
-        return NextResponse.json({ error: "Valid customer, driver and vehicle are required" }, { status: 400 })
+        return NextResponse.json({ error: "Valid driver and vehicle are required" }, { status: 400 })
       }
 
       const [customer, driver, vehicle] = await Promise.all([
-        Customer.findById(customerId),
+        customerId ? Customer.findById(customerId) : Promise.resolve(null),
         Driver.findById(driverId),
         Vehicle.findById(vehicleId),
       ])
-      if (!customer || !driver || !vehicle) {
+      if ((customerId && !customer) || !driver || !vehicle) {
         return NextResponse.json({ error: "Selected customer, driver or vehicle was not found" }, { status: 400 })
+      }
+
+      const customerPhone = String(body.customer?.phone ?? "").replace(/\s+/g, "")
+      const customerName = String(body.customer?.name ?? trip.customer?.name ?? "").trim()
+      let linkedCustomer = customer || (customerPhone
+        ? await Customer.findOne({ phone: customerPhone })
+        : null)
+      if (!customerName) {
+        return NextResponse.json({ error: "Customer name is required" }, { status: 400 })
+      }
+
+      const membership = await resolveMembership(linkedCustomer, body.memberId, body.employeeId)
+      if ("error" in membership) {
+        return NextResponse.json({ error: membership.error }, { status: 400 })
+      }
+      const additionalServices = Array.isArray(body.charges?.additionalServices)
+        ? body.charges.additionalServices
+        : []
+      const waitingCost = Math.max(0, Number(body.charges?.waitingCost) || 0)
+      const subtotal = Math.max(0, Number(body.charges?.subtotal) || 0)
+      const discount = getTripDiscountAmount(subtotal, waitingCost, additionalServices, membership.discountPct)
+      const gstRate = additionalServices.some((service: { id?: string }) => service?.id === "fuel-charge")
+        ? 5
+        : Number(body.charges?.gstRate) === 5 ? 5 : 0
+      const tax = Math.round(getTripGstTaxableAmount(subtotal, discount, additionalServices) * gstRate) / 100
+      const grossTotal = Math.max(0, subtotal - discount) + tax
+      const clientPaidToDriver = Number(
+        body.charges?.clientPaidToDriver ?? trip.charges.clientPaidToDriver ?? 0,
+      )
+      if (!Number.isFinite(clientPaidToDriver) || clientPaidToDriver < 0 || clientPaidToDriver > grossTotal) {
+        return NextResponse.json({ error: "Amount paid to the driver must be between 0 and the trip total" }, { status: 400 })
+      }
+      const totalFare = getTripAmountDue(grossTotal, clientPaidToDriver)
+
+      if (!linkedCustomer && customerPhone) {
+        linkedCustomer = await Customer.create({
+          name: customerName,
+          phone: customerPhone,
+          ...(membership.memberId ? { memberId: membership.memberId } : {}),
+          ...(membership.employeeId ? { employeeId: membership.employeeId } : {}),
+        })
       }
 
       assignedDriverId = driver._id
       assignedVehicleId = vehicle._id
+      clearCustomerReference = !linkedCustomer
       Object.assign(update, {
-        "customer.id": customer._id,
-        "customer.name": customer.name,
-        "customer.phone": customer.phone,
+        ...(linkedCustomer ? { "customer.id": linkedCustomer._id } : {}),
+        "customer.name": linkedCustomer?.name || customerName,
+        "customer.phone": linkedCustomer?.phone || customerPhone,
+        memberId: membership.memberId || null,
+        employeeId: membership.employeeId || null,
+        "pricing.riderTier": membership.riderTier,
+        "pricing.memberId": membership.memberId || null,
+        "pricing.employeeId": membership.employeeId || null,
         "driver.driverId": driver._id,
         "driver.name": driver.name,
         "driver.phone": driver.phone || "",
@@ -412,8 +619,10 @@ export async function PUT(req: Request) {
         "route.pickup": body.route?.pickup || "",
         "route.dropoff": body.route?.dropoff || "",
         "timing.tripDate": body.timing?.tripDate,
+        "timing.endDate": body.timing?.endDate || body.timing?.tripDate,
         "timing.startTime": body.timing?.startTime,
         "timing.endTime": body.timing?.endTime || "",
+        tripType: body.tripType || "One Way",
         "odometer.start": Number(body.odometer?.start) || 0,
         "odometer.end": Number(body.odometer?.end) || 0,
         "odometer.totalKm": Number(body.odometer?.totalKm) || 0,
@@ -421,9 +630,14 @@ export async function PUT(req: Request) {
         "charges.distanceCost": Number(body.charges?.distanceCost) || 0,
         "charges.waitingMinutes": Number(body.charges?.waitingMinutes) || 0,
         "charges.waitingCost": Number(body.charges?.waitingCost) || 0,
-        "charges.additionalServices": body.charges?.additionalServices || [],
-        "charges.subtotal": Number(body.charges?.subtotal) || 0,
-        "charges.totalFare": Number(body.charges?.totalFare) || 0,
+        "charges.additionalServices": additionalServices,
+        "charges.subtotal": subtotal,
+        "charges.tax": tax,
+        "charges.gstRate": gstRate,
+        "charges.discount": discount,
+        "charges.discountRate": membership.discountPct,
+        "charges.clientPaidToDriver": clientPaidToDriver,
+        "charges.totalFare": totalFare,
       })
     }
 
@@ -438,7 +652,10 @@ export async function PUT(req: Request) {
 
     const updatedTrip = await Trip.findByIdAndUpdate(
       body._id,
-      { $set: update },
+      {
+        $set: update,
+        ...(clearCustomerReference ? { $unset: { "customer.id": 1 } } : {}),
+      },
       { new: true, runValidators: true },
     )
     if (!updatedTrip) return NextResponse.json({ error: "Trip not found" }, { status: 404 })

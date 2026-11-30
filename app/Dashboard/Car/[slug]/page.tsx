@@ -15,6 +15,8 @@ interface Vehicle {
   color: string;
   fuelType: string;
   mileage: string;
+  fuelEfficiency?: number | null;
+  avgMileage?: number | null;
   insurance: string;
   insuranceExpiry: string;
   pollution: string;
@@ -365,12 +367,18 @@ export default function VehicleDetailPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                 {[
                   { label: 'Year', value: vehicle.year },
                   { label: 'Color', value: vehicle.color || 'N/A' },
                   { label: 'Fuel Type', value: vehicle.fuelType || 'N/A' },
-                  { label: 'Mileage', value: vehicle.mileage }
+                  { label: 'Odometer', value: vehicle.mileage },
+                  {
+                    label: 'Fuel Efficiency',
+                    value: vehicle.fuelEfficiency || vehicle.avgMileage
+                      ? `${vehicle.fuelEfficiency || vehicle.avgMileage} km/L`
+                      : 'Not set',
+                  }
                 ].map((field, idx) => (
                   <div key={idx}>
                     <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>{field.label}</p>
