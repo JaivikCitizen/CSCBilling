@@ -44,7 +44,10 @@ export default function NotificationBell() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/notifications?days=7', { cache: 'no-store' });
+      const res = await fetch('/api/notifications?days=7', {
+        cache: 'no-store',
+        credentials: 'include',
+      });
       if (!res.ok) return;
       const text = await res.text();
       if (!text) return;

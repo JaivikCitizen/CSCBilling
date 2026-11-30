@@ -7,6 +7,9 @@ interface Ride {
   id: string;
   customer_name: string;
   phone: string;
+  member_name: string | null;
+  member_id: string | null;
+  member_type: 'MEMBER' | 'EMPLOYEE' | null;
   email: string | null;
   pickup: string;
   drop_location: string;
@@ -17,6 +20,8 @@ interface Ride {
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
   is_scheduled: boolean | null;
   driver_id: string | null;
+  driver_name: string | null;
+  driver_aliases: string[];
   distance_km: number | null;
   final_fare: number | null;
   estimated_fare: number | null;
@@ -35,13 +40,16 @@ export default function RidesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'scheduled' | 'pending' | 'today'>('scheduled');
+  const [memberIdSearch, setMemberIdSearch] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
       const params = new URLSearchParams();
-      if (filter === 'scheduled') params.set('scheduled', '1');
-      if (filter === 'pending') params.set('status', 'pending');
+      const hasMemberSearch = Boolean(memberIdSearch.trim());
+      if (!hasMemberSearch && filter === 'scheduled') params.set('scheduled', '1');
+      if (!hasMemberSearch && filter === 'pending') params.set('status', 'pending');
+      if (hasMemberSearch) params.set('memberId', memberIdSearch.trim());
       const res = await fetch(`/api/rides?${params}`, { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to load');
@@ -58,7 +66,7 @@ export default function RidesPage() {
     } catch (e: any) {
       setError(e.message ?? String(e));
     } finally { setLoading(false); }
-  }, [filter]);
+  }, [filter, memberIdSearch]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -101,6 +109,15 @@ export default function RidesPage() {
         ))}
       </div>
 
+      <input
+        type="search"
+        value={memberIdSearch}
+        onChange={(event) => setMemberIdSearch(event.target.value)}
+        placeholder="Search by member or employee ID"
+        aria-label="Search rides by member or employee ID"
+        className="w-full max-w-sm rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-orange-500"
+      />
+
       {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
 
       {loading ? (
@@ -128,6 +145,11 @@ export default function RidesPage() {
                   <td className="px-4 py-3">
                     <div className="font-semibold text-gray-900">{r.customer_name}</div>
                     <div className="flex items-center gap-1 text-xs text-gray-500"><Phone className="h-3 w-3" />{r.phone}</div>
+                    {r.member_id && (
+                      <div className="mt-1 inline-flex rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-700">
+                        {r.member_type} · {r.member_name || r.member_type} · {r.member_id}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 max-w-[280px]">
                     <div className="flex items-start gap-1 text-gray-700"><MapPin className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" /><span className="line-clamp-1">{r.pickup}</span></div>
@@ -146,7 +168,18 @@ export default function RidesPage() {
                     ₹{(r.final_fare ?? r.estimated_fare ?? 0).toLocaleString('en-IN')}
                   </td>
                   <td className="px-4 py-3 text-xs">
-                    {r.driver_id ? <span className="font-mono text-gray-600">{r.driver_id.slice(0, 8)}…</span> : <span className="text-gray-400">unassigned</span>}
+                    {r.driver_name ? (
+                      <div>
+                        <div className="font-medium text-gray-700">{r.driver_name}</div>
+                        {r.driver_aliases.length > 0 && (
+                          <div className="mt-0.5 text-gray-400">
+                            Also: {r.driver_aliases.join(', ')}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-gray-400">unassigned</span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-bold uppercase ${STATUS_STYLES[r.status]}`}>{r.status}</span>

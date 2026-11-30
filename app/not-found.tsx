@@ -12,18 +12,15 @@ export default function NotFound() {
   // Auto redirect countdown
   useEffect(() => {
     const timer = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          router.push('/Dashboard');
-          return 0;
-        }
-        return prev - 1;
-      });
+      setCountdown((prev) => Math.max(0, prev - 1));
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [router]);
+  }, []);
+
+  useEffect(() => {
+    if (countdown === 0) router.push('/Dashboard');
+  }, [countdown, router]);
 
   const quickLinks = [
     { name: 'Dashboard', href: '/Dashboard', icon: Home },

@@ -98,7 +98,11 @@ export async function POST(req: NextRequest) {
       companyId,
       source: 'offline',
       status: 'ongoing',
-      customer: { id: customer._id, name: customer.name, phone: customer.phone },
+      customer: {
+        id: customer._id,
+        name: customer.name,
+        phone: customer.phone,
+      },
       driver: { driverId: driver._id, name: driver.name, phone: driver.phone },
       vehicle: { vehicleId: vehicle.vehicleId, plate: vehicle.plate, model: vehicle.model },
       route: {

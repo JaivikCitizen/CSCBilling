@@ -149,7 +149,7 @@ export default function MultiFileUpload({
         <div className="flex flex-wrap gap-2 mb-2">
           {files.map((url, i) => (
             <div key={url} className="relative group">
-              <a href={url} target="_blank" rel="noopener noreferrer" title={`Page ${i + 1}`}>
+              <a href={url} rel="noopener noreferrer" title={`Page ${i + 1}`}>
                 {isImage(url) ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={url} alt={`Page ${i + 1}`}

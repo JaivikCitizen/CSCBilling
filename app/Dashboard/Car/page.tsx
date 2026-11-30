@@ -14,6 +14,8 @@ interface Vehicle {
   color: string;
   fuelType: string;
   mileage: string;
+  fuelEfficiency?: number | null;
+  avgMileage?: number | null;
   insurance: string;
   // Nullable: vehicles carried over from the paper books have no recorded dates.
   insuranceExpiry: string | null;
@@ -41,6 +43,7 @@ export default function VehiclesPage() {
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [popup, setPopup] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -51,6 +54,7 @@ export default function VehiclesPage() {
     color: '',
     fuelType: '',
     mileage: '0 km',
+    fuelEfficiency: '',
     insurance: '',
     insuranceExpiry: '',
     pollution: '',
@@ -70,6 +74,12 @@ export default function VehiclesPage() {
     fetchVehicles();
   }, []);
 
+  useEffect(() => {
+    if (!popup) return;
+    const timer = window.setTimeout(() => setPopup(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [popup]);
+
   const fetchVehicles = async () => {
     try {
       const res = await fetch('/api/vehicle', {
@@ -82,7 +92,7 @@ export default function VehiclesPage() {
       setVehicles(data);
     } catch (error) {
       console.error('Error fetching vehicles:', error);
-      alert('Failed to load vehicles');
+      setPopup({ message: 'Failed to load vehicles', type: 'error' });
     }
   };
 
@@ -134,6 +144,7 @@ export default function VehiclesPage() {
       color: '',
       fuelType: '',
       mileage: '0 km',
+      fuelEfficiency: '',
       insurance: '',
       insuranceExpiry: '',
       pollution: '',
@@ -162,6 +173,7 @@ export default function VehiclesPage() {
       color: vehicle.color || '',
       fuelType: vehicle.fuelType || '',
       mileage: vehicle.mileage || '0 km',
+      fuelEfficiency: vehicle.fuelEfficiency != null ? String(vehicle.fuelEfficiency) : '',
       insurance: vehicle.insurance || '',
       insuranceExpiry: vehicle.insuranceExpiry ? new Date(vehicle.insuranceExpiry).toISOString().split('T')[0] : '',
       pollution: vehicle.pollution || '',
@@ -189,7 +201,7 @@ export default function VehiclesPage() {
        * the console could not be used to fill in the very rows that needed it.
        */
       if (!formData.name || !formData.plate || !formData.model || !formData.rcNumber) {
-        alert('Name, plate, model and RC number are required');
+        setPopup({ message: 'Name, plate, model and RC number are required', type: 'error' });
         return;
       }
 
@@ -202,6 +214,7 @@ export default function VehiclesPage() {
         pollutionExpiry: formData.pollutionExpiry || null,
         fitnessExpiry: formData.fitnessExpiry || null,
         currentOdometer: formData.currentOdometer === '' ? null : Number(formData.currentOdometer),
+        fuelEfficiency: formData.fuelEfficiency === '' ? null : Number(formData.fuelEfficiency),
         totalEarnings: Number(formData.totalEarnings),
         monthlyEarnings: Number(formData.monthlyEarnings),
         totalTrips: Number(formData.totalTrips)
@@ -231,6 +244,7 @@ export default function VehiclesPage() {
         color: '',
         fuelType: '',
         mileage: '0 km',
+        fuelEfficiency: '',
         insurance: '',
         insuranceExpiry: '',
         pollution: '',
@@ -247,10 +261,10 @@ export default function VehiclesPage() {
       });
       
       fetchVehicles();
-      alert('Vehicle saved successfully!');
+      setPopup({ message: 'Vehicle saved successfully!', type: 'success' });
     } catch (err: any) {
       console.error('Error saving vehicle:', err.message);
-      alert(`Error: ${err.message}`);
+      setPopup({ message: `Error: ${err.message}`, type: 'error' });
     }
   };
 
@@ -264,7 +278,10 @@ export default function VehiclesPage() {
     if (!vehicleToDelete) return;
 
     if (deleteConfirmName !== vehicleToDelete.plate) {
-      alert('Plate number does not match. Please enter the exact plate number to confirm deletion.');
+      setPopup({
+        message: 'Plate number does not match. Please enter the exact plate number to confirm deletion.',
+        type: 'error',
+      });
       return;
     }
 
@@ -282,10 +299,13 @@ export default function VehiclesPage() {
       setVehicleToDelete(null);
       setDeleteConfirmName('');
       fetchVehicles();
-      alert('Vehicle deleted successfully!');
+      setPopup({ message: 'Vehicle deleted successfully!', type: 'success' });
     } catch (error) {
       console.error('Error deleting vehicle:', error);
-      alert(error instanceof Error ? error.message : 'Failed to delete vehicle');
+      setPopup({
+        message: error instanceof Error ? error.message : 'Failed to delete vehicle',
+        type: 'error',
+      });
     }
   };
 
@@ -313,17 +333,36 @@ export default function VehiclesPage() {
 
   return (
     <div className="min-h-screen p-6" style={{ backgroundColor: '#F8F9FA' }}>
-      <div className="mb-6 flex items-center justify-between">
+      {popup && (
+        <div
+          role={popup.type === 'error' ? 'alert' : 'status'}
+          className={`fixed right-5 top-5 z-[100] flex max-w-md items-start gap-3 rounded-xl border p-4 shadow-lg ${
+            popup.type === 'success'
+              ? 'border-green-200 bg-white text-green-800'
+              : 'border-red-200 bg-white text-red-800'
+          }`}
+        >
+          {popup.type === 'success'
+            ? <CheckCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            : <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />}
+          <p className="flex-1 text-sm font-medium">{popup.message}</p>
+          <button onClick={() => setPopup(null)} aria-label="Close notification">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold mb-1" style={{ color: '#1A2332' }}>Fleet Management</h1>
           <p style={{ color: '#5A6C7D' }}>Manage your vehicle fleet</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex max-w-full flex-wrap gap-3">
           <button
             onClick={() => exportToExcel(
               'Vehicles', 'Fleet',
-              ['Name','Plate','Model','Year','Status','Color','Fuel Type','RC Number','Insurance Expiry','Pollution Expiry','Fitness Expiry','Assigned Driver','Total Earnings','Monthly Earnings','Total Trips'],
-              vehicles.map(v => [v.name, v.plate, v.model, v.year, v.status, v.color, v.fuelType, v.rcNumber,
+              ['Name','Plate','Model','Year','Status','Color','Fuel Type','Odometer (km)','Fuel Efficiency (km/L)','RC Number','Insurance Expiry','Pollution Expiry','Fitness Expiry','Assigned Driver','Total Earnings','Monthly Earnings','Total Trips'],
+              vehicles.map(v => [v.name, v.plate, v.model, v.year, v.status, v.color, v.fuelType, v.mileage, v.fuelEfficiency ?? v.avgMileage ?? '',
+                v.rcNumber,
                 v.insuranceExpiry ? new Date(v.insuranceExpiry).toLocaleDateString('en-IN') : '',
                 v.pollutionExpiry ? new Date(v.pollutionExpiry).toLocaleDateString('en-IN') : '',
                 v.fitnessExpiry ? new Date(v.fitnessExpiry).toLocaleDateString('en-IN') : '',
@@ -364,19 +403,19 @@ export default function VehiclesPage() {
       </div>
 
       <div className="bg-white rounded-xl shadow-sm mb-6 p-6" style={{ border: '1px solid #E5E7EB' }}>
-        <div className="flex gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
           <input
             type="text"
             placeholder="Search vehicles by name, plate, model, or RC..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="flex-1 px-4 py-3 rounded-lg"
+            className="w-full min-w-0 flex-1 px-4 py-3 rounded-lg"
             style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
           />
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="px-4 py-3 rounded-lg"
+            className="w-full px-4 py-3 rounded-lg sm:w-auto"
             style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
           >
             <option value="all">All Status</option>
@@ -456,7 +495,7 @@ export default function VehiclesPage() {
                   </div>
 
                   <div className="pt-4 mb-4" style={{ borderTop: '1px solid #E5E7EB' }}>
-                    <div className="grid grid-cols-3 gap-4">
+                    <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
                       <div>
                         <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>Trips</p>
                         <p className="text-sm font-bold" style={{ color: '#1A2332' }}>{vehicle.totalTrips}</p>
@@ -466,8 +505,16 @@ export default function VehiclesPage() {
                         <p className="text-sm font-bold" style={{ color: '#1A2332' }}>{vehicle.year}</p>
                       </div>
                       <div>
-                        <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>Mileage</p>
+                        <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>Odometer</p>
                         <p className="text-sm font-bold" style={{ color: '#1A2332' }}>{vehicle.mileage}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>Fuel Efficiency</p>
+                        <p className="text-sm font-bold" style={{ color: '#1A2332' }}>
+                          {vehicle.fuelEfficiency || vehicle.avgMileage
+                            ? `${vehicle.fuelEfficiency || vehicle.avgMileage} km/L`
+                            : 'Not set'}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -601,7 +648,7 @@ export default function VehiclesPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Mileage</label>
+                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Odometer (km)</label>
                   <input
                     type="text"
                     value={formData.mileage}
@@ -610,6 +657,23 @@ export default function VehiclesPage() {
                     className="w-full px-3 py-2.5 rounded-lg"
                     style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
                   />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1" style={{ color: '#1A2332' }}>Fuel Efficiency (km/L)</label>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={formData.fuelEfficiency}
+                    onChange={(e) => setFormData({ ...formData, fuelEfficiency: e.target.value })}
+                    placeholder="15"
+                    className="w-full px-3 py-2.5 rounded-lg"
+                    style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                  />
+                  <p className="mt-1 text-xs" style={{ color: '#6B7280' }}>
+                    Used for trip fuel charges. Odometer reading is stored separately.
+                  </p>
                 </div>
 
                 <div>

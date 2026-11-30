@@ -12,6 +12,8 @@ interface Driver {
   email: string;
   status: 'available' | 'on-trip' | 'offline';
   vehicle: string | null;
+  vehicleName?: string | null;
+  vehicleModel?: string | null;
   license: string;
   joinDate: string;
   rating: number;
@@ -51,6 +53,7 @@ export default function DriversPage() {
     phone: '',
     email: '',
     license: '',
+    password: '',
     vehicle: '',
     address: '',
     bloodGroup: '',
@@ -99,6 +102,7 @@ export default function DriversPage() {
       phone: '',
       email: '',
       license: '',
+      password: '',
       vehicle: '',
       address: '',
       bloodGroup: '',
@@ -123,6 +127,7 @@ export default function DriversPage() {
       phone: driver.phone,
       email: driver.email,
       license: driver.license,
+      password: '',
       vehicle: driver.vehicle || '',
       address: driver.address || '',
       bloodGroup: driver.bloodGroup || '',
@@ -146,6 +151,10 @@ export default function DriversPage() {
       // Validate required fields
       if (!formData.name.trim() || !formData.phone.trim() || !formData.email.trim() || !formData.license.trim()) {
         alert('Please fill in all required fields (Name, Phone, Email, License)');
+        return;
+      }
+      if ((!editingDriver || formData.password) && formData.password.trim().length < 6) {
+        alert('Password must be at least 6 characters');
         return;
       }
 
@@ -174,6 +183,7 @@ export default function DriversPage() {
           .split(',')
           .map((a: string) => a.trim())
           .filter(Boolean),
+        ...(formData.password ? { password: formData.password } : {}),
       };
 
       const method = editingDriver ? 'PATCH' : 'POST';
@@ -201,6 +211,7 @@ export default function DriversPage() {
         phone: '',
         email: '',
         license: '',
+        password: '',
         vehicle: '',
         address: '',
         bloodGroup: '',
@@ -287,12 +298,12 @@ export default function DriversPage() {
   return (
     <div className="min-h-screen mb-9" style={{ backgroundColor: '#F8F9FA' }}>
       <div className="p-6">
-        <div className="mb-10 flex items-center justify-between">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 md:mb-10">
           <div>
             <h1 className="text-3xl font-bold mb-1" style={{ color: '#1A2332' }}>Drivers Management</h1>
             <p style={{ color: '#5A6C7D' }}>Manage your driver fleet</p>
           </div>
-          <div className="flex gap-3">
+          <div className="flex max-w-full flex-wrap gap-3">
             <button
               onClick={() => exportDrivers(filteredDrivers as never, employment)}
               disabled={!filteredDrivers.length}
@@ -332,19 +343,19 @@ export default function DriversPage() {
         </div>
 
         <div className="bg-white rounded-xl shadow-sm mb-6 p-6" style={{ border: '1px solid #E5E7EB' }}>
-          <div className="flex gap-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
             <input
               type="text"
               placeholder="Search drivers by name, phone, or vehicle..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="flex-1 px-4 py-3 rounded-lg"
+              className="w-full min-w-0 flex-1 px-4 py-3 rounded-lg"
               style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
             />
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="px-4 py-3 rounded-lg"
+              className="w-full px-4 py-3 rounded-lg sm:w-auto"
               style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
             >
               <option value="all">All Status</option>
@@ -360,7 +371,7 @@ export default function DriversPage() {
             you assign work from — that is how a departed driver ends up booked
             onto a duty.
           */}
-          <div className="flex gap-1 mt-4 p-1 rounded-lg w-fit" style={{ backgroundColor: '#F1F5F9' }}>
+          <div className="flex w-fit max-w-full gap-1 overflow-x-auto mt-4 p-1 rounded-lg" style={{ backgroundColor: '#F1F5F9' }}>
             {([
               ['current', 'Current', currentCount],
               ['former', 'Former', formerCount],
@@ -369,7 +380,7 @@ export default function DriversPage() {
               <button
                 key={key}
                 onClick={() => setEmployment(key)}
-                className="px-4 py-2 rounded-md text-sm font-medium transition-all"
+                className="shrink-0 px-4 py-2 rounded-md text-sm font-medium transition-all"
                 style={
                   employment === key
                     ? { backgroundColor: '#FFFFFF', color: '#1A2332', boxShadow: '0 1px 2px rgba(0,0,0,0.08)' }
@@ -432,7 +443,11 @@ export default function DriversPage() {
                     </div>
                     <div className="flex items-center gap-2 text-sm" style={{ color: '#5A6C7D' }}>
                       <Car className="w-4 h-4" />
-                      <span className="font-medium">{driver.vehicle || 'No vehicle assigned'}</span>
+                      <span className="font-medium">
+                        {driver?.vehicleName || driver?.vehicleModel
+                          ? `${[driver.vehicleName, driver.vehicleModel].filter(Boolean).join(' ')}${driver.vehicle ? ` · ${driver.vehicle}` : ''}`
+                          : driver.vehicle || 'No vehicle assigned'}
+                      </span>
                     </div>
                   </div>
 
@@ -521,6 +536,12 @@ export default function DriversPage() {
                   { label: 'Phone Number *', key: 'phone', type: 'tel', placeholder: '+91 98765 43210' },
                   { label: 'Email *', key: 'email', type: 'email', placeholder: 'driver@csctravels.com' },
                   { label: 'License Number *', key: 'license', type: 'text', placeholder: 'DL-12345678' },
+                  {
+                    label: editingDriver ? 'New Login Password (optional)' : 'Login Password *',
+                    key: 'password',
+                    type: 'password',
+                    placeholder: editingDriver ? 'Leave blank to keep current password' : 'At least 6 characters',
+                  },
                   { label: 'Assigned Vehicle', key: 'vehicle', type: 'text', placeholder: 'Toyota Camry - ABC123' },
                   { label: 'Address', key: 'address', type: 'text', placeholder: '123 Street, City' },
                   { label: 'Blood Group', key: 'bloodGroup', type: 'text', placeholder: 'A+' },

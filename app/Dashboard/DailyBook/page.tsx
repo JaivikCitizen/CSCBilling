@@ -1,10 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, RefreshCw, TrendingUp, Fuel, Receipt, Wallet, Plus, X, Download, Pencil, Trash2,
+  Import,
 } from 'lucide-react';
 import { exportSettlements } from '@/lib/bookExports';
+import { getSettlementSheetNames, importSettlements } from '@/lib/importSettlements';
 
 /**
  * The daily book — the register the office used to keep in Excel, one row per
@@ -92,6 +94,11 @@ export default function DailyBookPage() {
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Settlement | null>(null);
+  const [importing, setImporting] = useState(false);
+  const importInput = useRef<HTMLInputElement>(null);
+  const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
+  const [importSheets, setImportSheets] = useState<string[]>([]);
+  const [selectedImportSheet, setSelectedImportSheet] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -143,6 +150,62 @@ export default function DailyBookPage() {
     load();
   }
 
+  async function saveImport(file: File, sheetName: string) {
+    const result = await importSettlements(file, drivers, sheetName);
+    const latestMonth = result.months[result.months.length - 1];
+    if (!latestMonth || latestMonth === month) await load();
+    else setMonth(latestMonth);
+    const skipped = result.skipped
+      ? `\nSkipped ${result.skipped} unmatched/ambiguous row(s): ${result.skippedNames.join(', ')}`
+      : '';
+    const monthNotice = latestMonth && latestMonth !== month
+      ? `\nShowing imported data for ${latestMonth}; use the month filter for other months.`
+      : '';
+    if (result.failures.length) {
+      alert(`Imported/updated ${result.imported} of ${result.total} matched duties.${monthNotice}${skipped}\n\n${result.failures.join('\n')}`);
+    } else {
+      alert(`Imported/updated ${result.imported} of ${result.total} matched duties.${monthNotice}${skipped}\n\nRe-importing the same driver/date updates the existing duty.`);
+    }
+  }
+
+  async function handleImport(file?: File) {
+    if (!file) return;
+    setImporting(true);
+    setError(null);
+    try {
+      const sheets = await getSettlementSheetNames(file);
+      if (!sheets.length) throw new Error('No worksheets were found in this workbook.');
+      if (sheets.length > 1) {
+        setPendingImportFile(file);
+        setImportSheets(sheets);
+        setSelectedImportSheet(sheets[0]);
+      } else {
+        await saveImport(file, sheets[0]);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImporting(false);
+      if (importInput.current) importInput.current.value = '';
+    }
+  }
+
+  async function confirmImportSheet() {
+    if (!pendingImportFile || !selectedImportSheet) return;
+    setImporting(true);
+    setError(null);
+    try {
+      await saveImport(pendingImportFile, selectedImportSheet);
+      setPendingImportFile(null);
+      setImportSheets([]);
+      setSelectedImportSheet('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImporting(false);
+    }
+  }
+
   const flaggedCount = rows.filter((r) => r.discrepancy).length;
 
   // Names the file after the filters in force, so two exports never collide.
@@ -154,14 +217,29 @@ export default function DailyBookPage() {
 
   return (
     <div className="pb-16">
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Daily Book</h1>
           <p className="text-sm text-gray-500 mt-1">
             Driver takings and expenses, one row per duty.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
+          <input
+            ref={importInput}
+            type="file"
+            accept=".xlsx,.xlsm"
+            className="hidden"
+            onChange={(e) => handleImport(e.target.files?.[0])}
+          />
+          <button
+            onClick={() => importInput.current?.click()}
+            disabled={importing || !drivers.length}
+            title="Import duties from an Excel workbook"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-300 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+          >
+            <Import className="w-4 h-4" /> {importing ? 'Importing…' : 'Import'}
+          </button>
           <button
             onClick={() => exportSettlements(rows, exportLabel)}
             disabled={!rows.length}
@@ -368,6 +446,47 @@ export default function DailyBookPage() {
           onSaved={() => { setShowForm(false); load(); }}
         />
       )}
+
+      {pendingImportFile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-semibold text-gray-900">Choose worksheet</h2>
+            <p className="mt-1 text-sm text-gray-500">
+              This workbook has multiple tabs. Import only the tab containing the daily register.
+            </p>
+            <p className="mt-3 truncate text-xs text-gray-400" title={pendingImportFile.name}>
+              {pendingImportFile.name}
+            </p>
+            <select
+              value={selectedImportSheet}
+              onChange={(e) => setSelectedImportSheet(e.target.value)}
+              className="mt-4 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+            >
+              {importSheets.map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}
+            </select>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => {
+                  setPendingImportFile(null);
+                  setImportSheets([]);
+                  setSelectedImportSheet('');
+                }}
+                disabled={importing}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmImportSheet}
+                disabled={importing || !selectedImportSheet}
+                className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              >
+                {importing ? 'Importing…' : 'Import worksheet'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -540,15 +659,15 @@ function AddDutyForm({
       </div>
       <div className="space-y-2">
         {lines.map((line, i) => (
-          <div key={i} className="flex gap-2">
+          <div key={i} className="flex min-w-0 gap-2">
             <input type="number" min="0" step="0.01" placeholder="₹" value={line.amount}
               onChange={(e) => setLines(lines.map((l, j) => (j === i ? { ...l, amount: e.target.value } : l)))}
-              className="w-28 px-2 py-1.5 border border-gray-300 rounded-lg text-sm" />
+              className="w-28 shrink-0 px-2 py-1.5 border border-gray-300 rounded-lg text-sm" />
             <input placeholder={notePlaceholder} value={line.note}
               onChange={(e) => setLines(lines.map((l, j) => (j === i ? { ...l, note: e.target.value } : l)))}
-              className="flex-1 px-2 py-1.5 border border-gray-300 rounded-lg text-sm" />
+              className="w-full min-w-0 flex-1 px-2 py-1.5 border border-gray-300 rounded-lg text-sm" />
             <button type="button" onClick={() => setLines(lines.filter((_, j) => j !== i))}
-              className="p-1.5 rounded hover:bg-red-50 text-red-500" title="Remove line">
+              className="shrink-0 p-1.5 rounded hover:bg-red-50 text-red-500" title="Remove line">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -562,17 +681,17 @@ function AddDutyForm({
   );
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 sticky top-0 bg-white">
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-2 sm:p-4">
+      <div className="bg-white rounded-xl w-full min-w-0 max-w-2xl max-h-[calc(100dvh-1rem)] overflow-x-hidden overflow-y-auto">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-gray-200 sticky top-0 bg-white">
           <h2 className="font-semibold text-gray-900">{entry ? 'Edit duty' : 'Add a duty'}</h2>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
 
-        <form onSubmit={submit} className="p-6 space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+        <form onSubmit={submit} className="p-4 sm:p-6 space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Date">
               <input type="date" required value={form.date}
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
@@ -619,7 +738,7 @@ function AddDutyForm({
             <>
               <div>
                 <div className="text-sm font-medium text-gray-700 mb-2">Collected</div>
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {CHANNELS.map(([key, label]) => (
                     <Field key={key} label={label} small>
                       <input type="number" min="0" step="0.01" placeholder="0"
@@ -631,14 +750,14 @@ function AddDutyForm({
                 </div>
               </div>
 
-              <div className="grid md:grid-cols-2 gap-5">
+              <div className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-5">
                 {lineEditor('Fuel / CNG', fuelLines, setFuelLines, 'e.g. morning fill, IOCL pump')}
                 {lineEditor('Toll & other', tollLines, setTollLines, 'e.g. Didarganj toll, parking')}
               </div>
 
               <div>
                 <div className="text-sm font-medium text-gray-700 mb-2">Handed over</div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Field label="To bank" small>
                     <input type="number" min="0" step="0.01" placeholder="0" value={form.transferToBank}
                       onChange={(e) => setForm({ ...form, transferToBank: e.target.value })}
@@ -699,7 +818,7 @@ function Field({
   label, children, small,
 }: { label: string; children: React.ReactNode; small?: boolean }) {
   return (
-    <label className="block">
+    <label className="block min-w-0">
       <span className={`block mb-1 text-gray-600 ${small ? 'text-[11px]' : 'text-xs'}`}>{label}</span>
       {children}
     </label>

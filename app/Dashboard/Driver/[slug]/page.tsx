@@ -18,8 +18,6 @@ import {
   User,
   Star,
   Bell,
-  Lock,
-  Unlock
 } from 'lucide-react';
 import Link from 'next/link';
 import DriverEditor from '@/components/DriverEditor';
@@ -97,9 +95,7 @@ export default function DriverDetailPage() {
   const [availableVehicles, setAvailableVehicles] = useState<Vehicle[]>([]);
   const [showVehicleModal, setShowVehicleModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  const [showUnlockModal, setShowUnlockModal] = useState(false);
-  const [unlockCode, setUnlockCode] = useState('');
-  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [popup, setPopup] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [activeTab, setActiveTab] =
     useState<'overview' | 'performance' | 'details'>('overview');
 
@@ -115,6 +111,12 @@ export default function DriverDetailPage() {
     fetchDriver();
     fetchVehicles();
   }, [driverId]);
+
+  useEffect(() => {
+    if (!popup) return;
+    const timer = window.setTimeout(() => setPopup(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [popup]);
 
   const fetchDriver = async () => {
     try {
@@ -135,7 +137,7 @@ export default function DriverDetailPage() {
 
   const fetchVehicles = async () => {
     try {
-      const res = await fetch('/api/vehicles');
+      const res = await fetch('/api/vehicle');
       if (!res.ok) return;
 
       const data = await res.json();
@@ -184,18 +186,6 @@ export default function DriverDetailPage() {
 
   /* ================= ACTIONS ================= */
 
-  const handleUnlockAttempt = () => {
-    if (unlockCode === 'A1B2C3') {
-      setIsUnlocked(true);
-      setShowUnlockModal(false);
-      setUnlockCode('');
-      setShowVehicleModal(true);
-    } else {
-      alert('Incorrect unlock code');
-      setUnlockCode('');
-    }
-  };
-
   /*
    * One call that links both sides.
    *
@@ -219,12 +209,15 @@ export default function DriverDetailPage() {
       if (!res.ok) throw new Error(body.error ?? 'Could not assign the vehicle');
 
       setShowVehicleModal(false);
-      setIsUnlocked(false);
       fetchDriver();
       fetchVehicles();
+      setPopup({ message: 'Vehicle assigned successfully!', type: 'success' });
     } catch (error) {
       console.error('Error assigning vehicle:', error);
-      alert(error instanceof Error ? error.message : 'Could not assign the vehicle');
+      setPopup({
+        message: error instanceof Error ? error.message : 'Could not assign the vehicle',
+        type: 'error',
+      });
     }
   };
 
@@ -239,14 +232,18 @@ export default function DriverDetailPage() {
 
       fetchDriver();
       fetchVehicles();
+      setPopup({ message: 'Vehicle unassigned successfully!', type: 'success' });
     } catch (error) {
       console.error('Error unassigning vehicle:', error);
-      alert(error instanceof Error ? error.message : 'Could not unassign the vehicle');
+      setPopup({
+        message: error instanceof Error ? error.message : 'Could not unassign the vehicle',
+        type: 'error',
+      });
     }
   };
 
   const handleChangeVehicleClick = () => {
-    setShowUnlockModal(true);
+    setShowVehicleModal(true);
   };
 
   /* ================= RETURN BELOW ================= */
@@ -283,6 +280,21 @@ export default function DriverDetailPage() {
 
   return (
     <div className="min-h-screen p-6" style={{ backgroundColor: '#F8F9FA' }}>
+      {popup && (
+        <div
+          role={popup.type === 'error' ? 'alert' : 'status'}
+          className={`fixed right-5 top-5 z-[100] flex max-w-md items-start gap-3 rounded-xl border p-4 shadow-lg ${
+            popup.type === 'success'
+              ? 'border-green-200 bg-white text-green-800'
+              : 'border-red-200 bg-white text-red-800'
+          }`}
+        >
+          <span className="flex-1 text-sm font-medium">{popup.message}</span>
+          <button onClick={() => setPopup(null)} aria-label="Close notification">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       <div className="max-w-7xl mx-auto">
         <div className="mb-6">
           <Link href="/Dashboard/Driver">
@@ -291,8 +303,8 @@ export default function DriverDetailPage() {
               Back to Drivers
             </button>
           </Link>
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
               <h1 className="text-3xl font-bold mb-1" style={{ color: '#1A2332' }}>Driver Details</h1>
               <p style={{ color: '#5A6C7D' }}>View and manage driver information</p>
             </div>
@@ -317,11 +329,11 @@ export default function DriverDetailPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+        <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
+          <div className="min-w-0 space-y-6 lg:col-span-2">
             {/* Driver Info Card */}
             <div className="bg-white rounded-xl shadow-sm p-6" style={{ border: '1px solid #E5E7EB' }}>
-              <div className="flex items-start gap-6 mb-6">
+              <div className="flex min-w-0 flex-col items-start gap-4 mb-6 sm:flex-row sm:gap-6">
                 {driver.photoUrl ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img src={driver.photoUrl} alt={driver.name}
@@ -332,8 +344,8 @@ export default function DriverDetailPage() {
                     {initials(driver.name)}
                   </div>
                 )}
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
+                <div className="w-full min-w-0 sm:flex-1">
+                  <div className="flex flex-wrap items-center gap-3 mb-2">
                     <h2 className="text-2xl font-bold" style={{ color: '#1A2332' }}>{driver.name}</h2>
                     <span className={`text-xs font-medium px-3 py-1 rounded-full ${statusStyle.bg} ${statusStyle.text} flex items-center gap-1`}>
                       <StatusIcon className="w-3 h-3" />
@@ -364,7 +376,7 @@ export default function DriverDetailPage() {
 
             {/* Tabs */}
             <div className="bg-white rounded-xl shadow-sm" style={{ border: '1px solid #E5E7EB' }}>
-              <div className="flex border-b" style={{ borderColor: '#E5E7EB' }}>
+              <div className="flex max-w-full min-w-0 overflow-x-auto border-b" style={{ borderColor: '#E5E7EB' }}>
                 {[
                   { id: 'overview', label: 'Overview', icon: User },
                   { id: 'performance', label: 'Performance', icon: TrendingUp },
@@ -373,7 +385,7 @@ export default function DriverDetailPage() {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id as any)}
-                    className={`flex-1 flex items-center justify-center gap-2 px-6 py-4 font-medium transition-all ${
+                    className={`flex shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 py-4 font-medium transition-all sm:flex-1 sm:px-6 ${
                       activeTab === tab.id ? 'border-b-2' : ''
                     }`}
                     style={{
@@ -449,9 +461,6 @@ export default function DriverDetailPage() {
             <div className="bg-white rounded-xl shadow-sm p-6" style={{ border: '1px solid #E5E7EB' }}>
               <div className="flex items-center gap-2 mb-4">
                 <h3 className="text-lg font-bold flex-1" style={{ color: '#1A2332' }}>Assigned Vehicle</h3>
-                {driver.vehicle && (
-                  <Lock className="w-4 h-4" style={{ color: '#9CA3AF' }} />
-                )}
               </div>
 
               {driver.vehicle ? (
@@ -474,8 +483,8 @@ export default function DriverDetailPage() {
                       className="w-full flex items-center justify-center gap-2 text-sm font-medium px-3 py-2 rounded-lg transition-all hover:bg-blue-50"
                       style={{ color: '#2563EB', border: '1px solid #2563EB' }}
                     >
-                      <Lock className="w-4 h-4" />
-                      Change Vehicle (Locked)
+                      <Car className="w-4 h-4" />
+                      Change Vehicle
                     </button>
                     <button 
                       onClick={handleUnassignVehicle}
@@ -529,71 +538,16 @@ export default function DriverDetailPage() {
         </div>
       </div>
 
-      {/* Unlock Modal */}
-      {showUnlockModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
-            <div className="flex items-center justify-center mb-4">
-              <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
-                <Lock className="w-6 h-6 text-blue-600" />
-              </div>
-            </div>
-            
-            <h2 className="text-xl font-bold text-center mb-2" style={{ color: '#1A2332' }}>
-              Unlock Vehicle Assignment
-            </h2>
-            
-            <p className="text-center mb-4" style={{ color: '#5A6C7D' }}>
-              Enter the unlock code to change the assigned vehicle
-            </p>
-            
-            <input
-              type="text"
-              value={unlockCode}
-              onChange={(e) => setUnlockCode(e.target.value)}
-              placeholder="Enter unlock code"
-              className="w-full px-4 py-3 rounded-lg mb-6 text-center font-mono text-lg tracking-wider"
-              style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
-              maxLength={6}
-            />
-
-            <p className="text-xs text-center mb-6" style={{ color: '#9CA3AF' }}>
-              Hint: The code is A1B2C3
-            </p>
-            
-            <div className="flex gap-3">
-              <button
-                onClick={() => {
-                  setShowUnlockModal(false);
-                  setUnlockCode('');
-                }}
-                className="flex-1 px-4 py-2.5 rounded-lg font-medium"
-                style={{ border: '1px solid #E5E7EB', color: '#5A6C7D' }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleUnlockAttempt}
-                className="flex-1 px-4 py-2.5 rounded-lg text-white font-medium"
-                style={{ background: 'linear-gradient(135deg, #2563EB 0%, #1E40AF 100%)' }}
-              >
-                Unlock
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Vehicle Assignment Modal */}
       {showVehicleModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col">
             <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: '#E5E7EB' }}>
               <div className="flex items-center gap-2">
-                <Unlock className="w-5 h-5" style={{ color: '#10B981' }} />
+                <Car className="w-5 h-5" style={{ color: '#2563EB' }} />
                 <h2 className="text-lg font-bold" style={{ color: '#1A2332' }}>Assign Vehicle</h2>
               </div>
-              <button onClick={() => { setShowVehicleModal(false); setIsUnlocked(false); }} className="p-1 hover:bg-gray-100 rounded-lg">
+              <button onClick={() => setShowVehicleModal(false)} className="p-1 hover:bg-gray-100 rounded-lg">
                 <X className="w-5 h-5" style={{ color: '#5A6C7D' }} />
               </button>
             </div>
@@ -633,7 +587,7 @@ export default function DriverDetailPage() {
 
             <div className="px-6 py-4 border-t" style={{ borderColor: '#E5E7EB' }}>
               <button
-                onClick={() => { setShowVehicleModal(false); setIsUnlocked(false); }}
+                onClick={() => setShowVehicleModal(false)}
                 className="w-full px-4 py-2 rounded-lg font-medium"
                 style={{ border: '1px solid #E5E7EB', color: '#5A6C7D' }}
               >

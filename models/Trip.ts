@@ -11,10 +11,12 @@ const TripSchema = new Schema(
     tripNumber: { type: String, unique: true },
 
     customer: {
-      id: { type: Schema.Types.ObjectId, required: true, ref: "Customer" },
+      id: { type: Schema.Types.ObjectId, ref: "Customer" },
       name: { type: String, required: true },
-      phone: { type: String, required: true },
+      phone: { type: String, default: "" },
     },
+    memberId: { type: String, trim: true, index: true },
+    employeeId: { type: String, trim: true, index: true },
 
     // Driver / vehicle / odometer.start are *unset* while the trip is still
     // "pending" (customer booked but staff hasn't dispatched yet). The pre-validate
@@ -46,8 +48,14 @@ const TripSchema = new Schema(
 
     timing: {
       tripDate: { type: Date, required: true },
+      endDate: Date,
       startTime: { type: String, required: true },
       endTime: String,
+    },
+    tripType: {
+      type: String,
+      enum: ["One Way", "Round Trip", "Local"],
+      default: "One Way",
     },
 
     odometer: {
@@ -88,17 +96,27 @@ const TripSchema = new Schema(
       distanceCost: { type: Number, default: 0 },
       waitingMinutes: { type: Number, default: 0 },
       waitingCost: { type: Number, default: 0 },
-      additionalServices: [{ id: String, name: String, price: Number }],
+      additionalServices: [{
+        id: String,
+        name: String,
+        price: Number,
+        quantity: Number,
+        rate: Number,
+        mileage: Number,
+      }],
       subtotal: { type: Number, default: 0 },
       tax: { type: Number, default: 0 },
+      gstRate: { type: Number, default: 0 },
       discount: { type: Number, default: 0 },
+      discountRate: { type: Number, default: 0 },
+      clientPaidToDriver: { type: Number, default: 0 },
       totalFare: { type: Number, required: true },
     },
 
     payment: {
       method: {
         type: String,
-        enum: ["cash", "upi", "card", "wallet"],
+        enum: ["cash", "upi", "card", "wallet", "mixed"],
         default: "cash",
       },
       status: {
@@ -106,6 +124,12 @@ const TripSchema = new Schema(
         enum: ["pending", "paid"],
         default: "pending",
       },
+      onlineMethod: {
+        type: String,
+        enum: ["upi", "card", "wallet"],
+      },
+      cashAmount: { type: Number, default: 0 },
+      onlineAmount: { type: Number, default: 0 },
       referenceId: String,
     },
 
@@ -142,6 +166,8 @@ const TripSchema = new Schema(
     pricing: {
       tripKind: { type: String },
       riderTier: { type: String, enum: ["public", "member", "official"], default: "public" },
+      memberId: { type: String, trim: true },
+      employeeId: { type: String, trim: true },
       rateVersion: { type: String },
       estimatedFare: { type: Number, default: 0 },
     },
@@ -196,5 +222,9 @@ TripSchema.pre("save", async function () {
 
 
 /* ---------- Model ---------- */
+if (models.Trip?.schema.path("customer.id")?.isRequired) {
+  mongoose.deleteModel("Trip");
+}
+
 const Trip = models.Trip || model("Trip", TripSchema);
 export default Trip;

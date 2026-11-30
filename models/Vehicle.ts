@@ -17,6 +17,7 @@ const vehicleSchema = new Schema<IVehicle>({
   color: { type: String, default: '' },
   fuelType: { type: String, default: '' },
   mileage: { type: String, default: '0 km' },
+  fuelEfficiency: { type: Number, default: null },
 
   /**
    * Last 4 digits of the plate. The fuel and duty books identify cars this way

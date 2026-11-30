@@ -1,5 +1,44 @@
 @import "tailwindcss";
 
+html,
+body {
+  min-height: 100%;
+  max-width: 100%;
+}
+
+@media (max-width: 767px) {
+  .dashboard-content > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .dashboard-content table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .dashboard-content input,
+  .dashboard-content select,
+  .dashboard-content textarea {
+    max-width: 100%;
+  }
+
+  .invoice-table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .dashboard-content .fixed .grid-cols-2,
+  .dashboard-content .fixed .grid-cols-3,
+  .dashboard-content .fixed .grid-cols-4,
+  .dashboard-content .fixed .grid-cols-5 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media print {
   body {
     margin: 0;
@@ -15,9 +54,13 @@
     margin: 0;
     padding: 20px;
   }
+
+  .invoice-table-scroll {
+    overflow: visible !important;
+  }
   
   @page {
-    margin: 0.5in;
+    margin: 0.25in;
     size: A4;
   }
 }

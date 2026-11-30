@@ -89,7 +89,7 @@ export async function GET(req: NextRequest) {
      */
     const trips: Flat[] = docs.map((t) => ({
       _id: String(t._id),
-      tripId: t.tripNumber ?? String(t._id).slice(-6),
+      tripId: t.tripNumber && String(t.tripNumber) !== String(t._id) ? t.tripNumber : '—',
       customer: {
         name: t.customer?.name ?? '—',
         phone: t.customer?.phone ?? '',

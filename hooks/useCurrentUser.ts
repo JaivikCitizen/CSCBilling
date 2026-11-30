@@ -21,6 +21,7 @@ export interface CurrentUser {
   admin_full_name: string;
   admin_email: string;
   company_name: string;
+  gst_number: string;
 }
 
 /** The session check must not hang the whole console if the network stalls. */
@@ -33,6 +34,7 @@ function normalise(raw: Record<string, unknown>): CurrentUser {
     admin_full_name: String(raw.adminFullName ?? raw.admin_full_name ?? ''),
     admin_email: String(raw.adminEmail ?? raw.admin_email ?? ''),
     company_name: String(raw.companyName ?? raw.company_name ?? ''),
+    gst_number: String(raw.gstNumber ?? raw.gst_number ?? ''),
   };
 }
 

@@ -133,7 +133,7 @@ export default function PaymentsPage() {
           <h1 className="text-3xl font-bold mb-1" style={{ color: '#1A2332' }}>Payments & Finance</h1>
           <p style={{ color: '#5A6C7D' }}>Track income, expenses, and financial performance</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex max-w-full flex-wrap gap-3">
           <button
             onClick={fetchData}
             className="flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium border hover:bg-gray-50 transition-all text-sm"

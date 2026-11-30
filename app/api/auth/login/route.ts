@@ -1,10 +1,10 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import CompanyAdmin from '@/models/CompanyAdmin'
 import { comparePassword, hashPassword } from '@/lib/auth'
 import { signToken } from '@/lib/jwt'
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
     await connectDB()
     const body = await req.json()
@@ -115,11 +115,15 @@ export async function POST(req: Request) {
       },
     })
 
+    const forwardedProto = req.headers.get('x-forwarded-proto')
+    const isHttps = req.nextUrl.protocol === 'https:' || forwardedProto === 'https'
+
     response.cookies.set('token', token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: isHttps,
       sameSite: 'lax',
       path: '/',
+      maxAge: 7 * 24 * 60 * 60,
     })
 
     return response

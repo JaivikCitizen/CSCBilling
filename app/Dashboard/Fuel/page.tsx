@@ -36,13 +36,27 @@ type FuelLog = {
   amended?: boolean;
 };
 
-type Driver = { _id: string; name: string };
-type Vehicle = { _id: string; name: string; plate: string; shortCode?: string };
+type Driver = { _id: string; name: string; vehicleId?: string | null };
+type Vehicle = {
+  _id: string;
+  name: string;
+  plate: string;
+  shortCode?: string;
+  fuelType?: string;
+  assignedDriverId?: string | null;
+  assignedDriverName?: string | null;
+};
 
 const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
 const vehicleLabel = (v: Vehicle) =>
   v.plate?.startsWith('PENDING') ? `${v.name} (${v.shortCode ?? '—'})` : v.plate;
+
+const fuelTypeValue = (fuelType?: string) => {
+  const normalized = fuelType?.trim().toLowerCase();
+  if (!normalized) return undefined;
+  return ['cng', 'petrol', 'diesel'].includes(normalized) ? normalized : 'other';
+};
 
 function currentMonth() {
   const d = new Date();
@@ -108,14 +122,14 @@ export default function FuelPage() {
 
   return (
     <div className="pb-16">
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Fuel & CNG</h1>
           <p className="text-sm text-gray-500 mt-1">
             Every fill, with the odometer reading that makes mileage measurable.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
           <button
             onClick={() => exportFuel(rows, exportLabel)}
             disabled={!rows.length}
@@ -266,6 +280,47 @@ function FuelForm({
   // The slip is the evidence behind the amount — worth attaching at entry.
   const [slipUrl, setSlipUrl] = useState(entry?.slipUrl ?? '');
 
+  const selectedDriver = drivers.find((driver) => driver._id === form.driverId);
+  const selectedVehicle = vehicles.find((vehicle) => vehicle._id === form.vehicleId);
+  const linkedVehicle = selectedDriver
+    ? vehicles.find((vehicle) =>
+        vehicle._id === selectedDriver.vehicleId ||
+        vehicle.assignedDriverId === selectedDriver._id,
+      )
+    : undefined;
+  const detailVehicle = selectedVehicle ?? linkedVehicle;
+  const assignedDriver = detailVehicle
+    ? drivers.find((driver) => driver._id === detailVehicle.assignedDriverId)
+    : undefined;
+  const assignedDriverName = assignedDriver?.name ?? detailVehicle?.assignedDriverName;
+
+  function selectDriver(driverId: string) {
+    const driver = drivers.find((item) => item._id === driverId);
+    const assignedVehicle = driver
+      ? vehicles.find((vehicle) =>
+          vehicle._id === driver.vehicleId ||
+          vehicle.assignedDriverId === driver._id,
+        )
+      : undefined;
+    const assignedFuelType = fuelTypeValue(assignedVehicle?.fuelType);
+    setForm((current) => ({
+      ...current,
+      driverId,
+      vehicleId: assignedVehicle?._id ?? '',
+      ...(assignedFuelType ? { fuelType: assignedFuelType } : {}),
+    }));
+  }
+
+  function selectVehicle(vehicleId: string) {
+    const vehicle = vehicles.find((item) => item._id === vehicleId);
+    const vehicleFuelType = fuelTypeValue(vehicle?.fuelType);
+    setForm((current) => ({
+      ...current,
+      vehicleId,
+      ...(vehicleFuelType ? { fuelType: vehicleFuelType } : {}),
+    }));
+  }
+
   const rate = Number(form.quantity) > 0
     ? Math.round((Number(form.amount) / Number(form.quantity)) * 100) / 100
     : null;
@@ -314,14 +369,14 @@ function FuelForm({
             </L>
             <L label="Driver">
               <select required value={form.driverId} className={input}
-                onChange={(e) => setForm({ ...form, driverId: e.target.value })}>
+                onChange={(e) => selectDriver(e.target.value)}>
                 <option value="">Select…</option>
                 {drivers.map((d) => <option key={d._id} value={d._id}>{d.name}</option>)}
               </select>
             </L>
             <L label="Vehicle">
               <select value={form.vehicleId} className={input}
-                onChange={(e) => setForm({ ...form, vehicleId: e.target.value })}>
+                onChange={(e) => selectVehicle(e.target.value)}>
                 <option value="">Not recorded</option>
                 {vehicles.map((v) => <option key={v._id} value={v._id}>{vehicleLabel(v)}</option>)}
               </select>
@@ -332,6 +387,24 @@ function FuelForm({
                 {['cng', 'petrol', 'diesel', 'other'].map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
             </L>
+            {(detailVehicle || selectedDriver) && (
+              <div className="col-span-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+                <div>
+                  <span className="font-medium">Vehicle:</span>{' '}
+                  {detailVehicle
+                    ? `${detailVehicle.name} (${vehicleLabel(detailVehicle)})`
+                    : 'Not assigned'}
+                </div>
+                <div className="mt-1">
+                  <span className="font-medium">Vehicle type:</span>{' '}
+                  {detailVehicle?.fuelType?.trim() || '—'}
+                </div>
+                <div className="mt-1">
+                  <span className="font-medium">Assigned to:</span>{' '}
+                  {detailVehicle ? assignedDriverName || 'Not assigned' : '—'}
+                </div>
+              </div>
+            )}
             <L label="Amount ₹">
               <input type="number" min="0" step="0.01" required value={form.amount} className={input}
                 onChange={(e) => setForm({ ...form, amount: e.target.value })} />

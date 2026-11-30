@@ -21,6 +21,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { user, loading, expired, timedOut, clearSession } = useCurrentUser();
   const router = useRouter();
 
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const syncSidebarToViewport = () => setSidebarOpen(desktop.matches);
+    syncSidebarToViewport();
+    desktop.addEventListener('change', syncSidebarToViewport);
+    return () => desktop.removeEventListener('change', syncSidebarToViewport);
+  }, []);
+
   // A confirmed-signed-out user goes straight to the login page.
   useEffect(() => {
     if (!loading && expired) router.replace('/Auth/login');
@@ -50,13 +58,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA]">
+    <div className="min-h-screen min-w-0 bg-[#F8F9FA]">
       <Topbar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} user={user} />
-      <Sidebar sidebarOpen={sidebarOpen} user={user} />
+      {sidebarOpen && (
+        <button
+          type="button"
+          aria-label="Close navigation"
+          onClick={() => setSidebarOpen(false)}
+          className="no-print fixed inset-0 top-16 z-30 bg-black/30 md:hidden"
+        />
+      )}
+      <Sidebar
+        sidebarOpen={sidebarOpen}
+        user={user}
+        onNavigate={() => {
+          if (window.innerWidth < 768) setSidebarOpen(false);
+        }}
+      />
 
       <main
-        className={`pt-20 transition-all duration-300 ${
-          sidebarOpen ? 'ml-54 px-8' : 'ml-16 px-8'
+        className={`dashboard-content min-w-0 max-w-full px-4 pt-20 transition-all duration-300 md:px-8 ${
+          sidebarOpen ? 'md:ml-56' : 'md:ml-16'
         }`}
       >
         {children}

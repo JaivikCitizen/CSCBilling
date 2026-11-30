@@ -15,6 +15,8 @@ interface Vehicle {
   color: string;
   fuelType: string;
   mileage: string;
+  fuelEfficiency?: number | null;
+  avgMileage?: number | null;
   insurance: string;
   insuranceExpiry: string;
   pollution: string;
@@ -88,6 +90,7 @@ export default function VehicleDetailPage() {
   const [showDriverModal, setShowDriverModal] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'maintenance' | 'documents'>('overview');
   const [availableDrivers, setAvailableDrivers] = useState<Driver[]>([]);
+  const [popup, setPopup] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const [maintenanceForm, setMaintenanceForm] = useState({
     type: '',
@@ -101,6 +104,12 @@ export default function VehicleDetailPage() {
     fetchVehicle();
     fetchDrivers();
   }, [vehicleId]);
+
+  useEffect(() => {
+    if (!popup) return;
+    const timer = window.setTimeout(() => setPopup(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [popup]);
 
   const fetchVehicle = async () => {
   if (!vehicleId) return;
@@ -118,7 +127,6 @@ export default function VehicleDetailPage() {
     setVehicle(data);
   } catch (error) {
     console.error('Error fetching vehicle:', error);
-    alert('Failed to load vehicle');
     router.push('/Dashboard/Car');
   } finally {
     setLoading(false);
@@ -128,7 +136,7 @@ export default function VehicleDetailPage() {
 
   const fetchDrivers = async () => {
     try {
-      const res = await fetch('/api/drivers');
+      const res = await fetch('/api/driver');
       if (res.ok) {
         const data = await res.json();
         setAvailableDrivers(data);
@@ -168,7 +176,7 @@ export default function VehicleDetailPage() {
 
   const handleAddMaintenance = async () => {
     if (!vehicle || !maintenanceForm.type || !maintenanceForm.description || !maintenanceForm.cost || !maintenanceForm.date) {
-      alert('Please fill all fields');
+      setPopup({ message: 'Please fill all fields', type: 'error' });
       return;
     }
 
@@ -194,10 +202,10 @@ export default function VehicleDetailPage() {
       setMaintenanceForm({ type: '', description: '', cost: '', date: '', status: 'scheduled' });
       setShowMaintenanceModal(false);
       fetchVehicle();
-      alert('Maintenance record added successfully!');
+      setPopup({ message: 'Maintenance record added successfully!', type: 'success' });
     } catch (error) {
       console.error('Error adding maintenance:', error);
-      alert('Failed to add maintenance record');
+      setPopup({ message: 'Failed to add maintenance record', type: 'error' });
     }
   };
 
@@ -205,46 +213,46 @@ export default function VehicleDetailPage() {
     if (!vehicle) return;
 
     try {
-      const res = await fetch(`/api/vehicle/${vehicleId}`, {
-        method: 'PATCH',
+      const res = await fetch(`/api/driver/${driver._id}/assign-vehicle`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          assignedDriverId: driver._id,
-          assignedDriverName: driver.name
-        })
+        body: JSON.stringify({ vehicleId }),
       });
+      const body = await res.json().catch(() => ({}));
 
-      if (!res.ok) throw new Error('Failed to assign driver');
+      if (!res.ok) throw new Error(body.error ?? 'Failed to assign driver');
 
       setShowDriverModal(false);
       fetchVehicle();
-      alert('Driver assigned successfully!');
+      fetchDrivers();
+      setPopup({ message: 'Driver assigned successfully!', type: 'success' });
     } catch (error) {
       console.error('Error assigning driver:', error);
-      alert('Failed to assign driver');
+      setPopup({
+        message: error instanceof Error ? error.message : 'Failed to assign driver',
+        type: 'error',
+      });
     }
   };
 
   const handleUnassignDriver = async () => {
-    if (!vehicle || !confirm('Are you sure you want to unassign the current driver?')) return;
+    if (!vehicle?.assignedDriverId || !confirm('Are you sure you want to unassign the current driver?')) return;
 
     try {
-      const res = await fetch(`/api/vehicle/${vehicleId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          assignedDriverId: null,
-          assignedDriverName: null
-        })
-      });
+      const res = await fetch(`/api/driver/${vehicle.assignedDriverId}/assign-vehicle`, { method: 'DELETE' });
+      const body = await res.json().catch(() => ({}));
 
-      if (!res.ok) throw new Error('Failed to unassign driver');
+      if (!res.ok) throw new Error(body.error ?? 'Failed to unassign driver');
 
       fetchVehicle();
-      alert('Driver unassigned successfully!');
+      fetchDrivers();
+      setPopup({ message: 'Driver unassigned successfully!', type: 'success' });
     } catch (error) {
       console.error('Error unassigning driver:', error);
-      alert('Failed to unassign driver');
+      setPopup({
+        message: error instanceof Error ? error.message : 'Failed to unassign driver',
+        type: 'error',
+      });
     }
   };
 
@@ -283,6 +291,21 @@ export default function VehicleDetailPage() {
 
   return (
     <div className="min-h-screen p-6" style={{ backgroundColor: '#F8F9FA' }}>
+      {popup && (
+        <div
+          role={popup.type === 'error' ? 'alert' : 'status'}
+          className={`fixed right-5 top-5 z-[100] flex max-w-md items-start gap-3 rounded-xl border p-4 shadow-lg ${
+            popup.type === 'success'
+              ? 'border-green-200 bg-white text-green-800'
+              : 'border-red-200 bg-white text-red-800'
+          }`}
+        >
+          <span className="flex-1 text-sm font-medium">{popup.message}</span>
+          <button onClick={() => setPopup(null)} aria-label="Close notification">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       <div className="max-w-7xl mx-auto">
         <div className="mb-6">
           <Link href="/Dashboard/Car">
@@ -291,8 +314,8 @@ export default function VehicleDetailPage() {
               Back to Vehicles
             </button>
           </Link>
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
               <h1 className="text-3xl font-bold mb-1" style={{ color: '#1A2332' }}>Vehicle Details</h1>
               <p style={{ color: '#5A6C7D' }}>View and manage vehicle information</p>
             </div>
@@ -317,11 +340,11 @@ export default function VehicleDetailPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+        <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
+          <div className="min-w-0 space-y-6 lg:col-span-2">
             {/* Vehicle Info Card */}
             <div className="bg-white rounded-xl shadow-sm p-6" style={{ border: '1px solid #E5E7EB' }}>
-              <div className="flex items-start gap-6 mb-6">
+              <div className="flex min-w-0 flex-col items-start gap-4 mb-6 sm:flex-row sm:gap-6">
                 {vehicle.photoUrl ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img src={vehicle.photoUrl} alt={vehicle.name}
@@ -332,7 +355,7 @@ export default function VehicleDetailPage() {
                     <Car className="w-12 h-12" />
                   </div>
                 )}
-                <div className="flex-1">
+                <div className="w-full min-w-0 sm:flex-1">
                   <div className="flex items-center gap-3 mb-2">
                     <h2 className="text-2xl font-bold" style={{ color: '#1A2332' }}>{vehicle.name}</h2>
                     <span className={`text-xs font-medium px-3 py-1 rounded-full ${statusStyle.bg} ${statusStyle.text}`}>
@@ -344,12 +367,18 @@ export default function VehicleDetailPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                 {[
                   { label: 'Year', value: vehicle.year },
                   { label: 'Color', value: vehicle.color || 'N/A' },
                   { label: 'Fuel Type', value: vehicle.fuelType || 'N/A' },
-                  { label: 'Mileage', value: vehicle.mileage }
+                  { label: 'Odometer', value: vehicle.mileage },
+                  {
+                    label: 'Fuel Efficiency',
+                    value: vehicle.fuelEfficiency || vehicle.avgMileage
+                      ? `${vehicle.fuelEfficiency || vehicle.avgMileage} km/L`
+                      : 'Not set',
+                  }
                 ].map((field, idx) => (
                   <div key={idx}>
                     <p className="text-xs mb-1" style={{ color: '#9CA3AF' }}>{field.label}</p>
@@ -361,7 +390,7 @@ export default function VehicleDetailPage() {
 
             {/* Tabs */}
             <div className="bg-white rounded-xl shadow-sm" style={{ border: '1px solid #E5E7EB' }}>
-              <div className="flex border-b" style={{ borderColor: '#E5E7EB' }}>
+              <div className="flex max-w-full min-w-0 overflow-x-auto border-b" style={{ borderColor: '#E5E7EB' }}>
                 {[
                   { id: 'overview', label: 'Overview', icon: Car },
                   { id: 'maintenance', label: 'Maintenance', icon: Wrench },
@@ -370,7 +399,7 @@ export default function VehicleDetailPage() {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id as any)}
-                    className={`flex-1 flex items-center justify-center gap-2 px-6 py-4 font-medium transition-all ${
+                    className={`flex shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 py-4 font-medium transition-all sm:flex-1 sm:px-6 ${
                       activeTab === tab.id ? 'border-b-2' : ''
                     }`}
                     style={{

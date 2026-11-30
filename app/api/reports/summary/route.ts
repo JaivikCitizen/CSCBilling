@@ -125,6 +125,18 @@ export async function GET(req: NextRequest) {
         ]),
       ]);
 
+    const vehicleIds = byVehicle.flatMap((row) =>
+      row._id.vehicleId ? [row._id.vehicleId] : [],
+    );
+    const vehicleRecords = vehicleIds.length
+      ? await Vehicle.find({ _id: { $in: vehicleIds } })
+          .select('name plate shortCode')
+          .lean()
+      : [];
+    const vehiclesById = new Map(
+      vehicleRecords.map((vehicle) => [String(vehicle._id), vehicle]),
+    );
+
     const takings = byMonth.reduce((a, m) => a + m.takings, 0);
     const fuelFromBook = byMonth.reduce((a, m) => a + m.fuel, 0);
     const toll = byMonth.reduce((a, m) => a + m.toll, 0);
@@ -174,8 +186,21 @@ export async function GET(req: NextRequest) {
       ),
 
       byVehicle: byVehicle.map((v) => ({
+        key: JSON.stringify([
+          v._id.vehicleId ? String(v._id.vehicleId) : null,
+          v._id.code ?? null,
+        ]),
         vehicleId: v._id.vehicleId,
-        code: v._id.code || '(not recorded)',
+        code: (() => {
+          const vehicle = v._id.vehicleId
+            ? vehiclesById.get(String(v._id.vehicleId))
+            : undefined;
+          if (!vehicle) return v._id.code || '(not recorded)';
+          const plate = vehicle.plate?.startsWith('PENDING')
+            ? vehicle.shortCode || '—'
+            : vehicle.plate;
+          return `${vehicle.name} (${plate})`;
+        })(),
         fuelCost: Math.round(v.fuelCost),
         quantity: Math.round(v.quantity * 100) / 100,
         fills: v.fills,

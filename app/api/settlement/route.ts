@@ -207,13 +207,35 @@ export async function POST(req: NextRequest) {
       closingBalance,
       computedClosingBalance,
       notes: Array.isArray(body.notes) ? body.notes : [],
-      origin: 'app' as const,
+      origin: body.origin === 'sheet' ? 'sheet' as const : 'app' as const,
+      ...(body.origin === 'sheet' && body.source && typeof body.source === 'object'
+        ? {
+            source: {
+              workbook: String(body.source.workbook ?? '').slice(0, 200),
+              sheet: String(body.source.sheet ?? '').slice(0, 100),
+              layout: String(body.source.layout ?? '').slice(0, 80),
+              row: Math.max(Number(body.source.row) || 0, 0),
+            },
+          }
+        : {}),
     };
 
-    // Upsert on the same key the unique index uses, so re-submitting a duty
-    // corrects it rather than returning a duplicate-key error to the user.
+    // Imported books have one driver row per calendar date, even if an older
+    // app entry recorded a shift. Re-importing that date updates the existing
+    // row instead of creating a second settlement.
+    const importedMatch = body.origin === 'sheet'
+      ? await DailySettlement.findOne({
+          companyId: auth.companyId,
+          driverId: doc.driverId,
+          date,
+        }).sort({ shift: 1 }).select('_id').lean<{ _id: Types.ObjectId }>()
+      : null;
+    const match = importedMatch
+      ? { _id: importedMatch._id, companyId: auth.companyId }
+      : { companyId: auth.companyId, driverId: doc.driverId, date, shift };
+
     const saved = await DailySettlement.findOneAndUpdate(
-      { companyId: auth.companyId, driverId: doc.driverId, date, shift },
+      match,
       doc,
       { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true },
     );

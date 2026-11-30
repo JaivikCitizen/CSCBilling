@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import Driver from '@/models/Driver';
+import Vehicle from '@/models/Vehicle';
 import { connectDB } from '@/lib/mongodb';
 import DailySettlement from '@/models/DailySettlement';
 import FuelLog from '@/models/FuelLog';
 import Trip from '@/models/Trip';
 import { applyFields } from '@/lib/amend';
+import { hashPassword } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +43,26 @@ export async function GET(
       );
     }
 
-    return NextResponse.json(driver);
+    const [assignedVehicle, completedTripCount] = await Promise.all([
+      driver.vehicleId
+        ? Promise.resolve(null)
+        : Vehicle.findOne({ assignedDriverId: driver._id })
+            .select('name plate shortCode')
+            .lean(),
+      Trip.countDocuments({ 'driver.driverId': driver._id, status: 'completed' }),
+    ]);
+    const vehicleLabel = assignedVehicle
+      ? assignedVehicle.plate?.startsWith('PENDING')
+        ? assignedVehicle.shortCode || assignedVehicle.name
+        : assignedVehicle.plate
+      : null;
+
+    return NextResponse.json({
+      ...driver,
+      trips: Math.max(Number(driver.trips) || 0, completedTripCount),
+      vehicle: driver.vehicle || vehicleLabel || null,
+      vehicleId: driver.vehicleId || assignedVehicle?._id || null,
+    });
   } catch (error) {
     console.error('API DRIVER ERROR:', error);
     return NextResponse.json(
@@ -108,8 +129,22 @@ export async function PATCH(req: NextRequest, context: Context) {
         }));
     }
 
+    if (body.password !== undefined && String(body.password).length > 0) {
+      const password = String(body.password);
+      if (password.trim().length < 6) {
+        return NextResponse.json(
+          { error: 'Password must be at least 6 characters' },
+          { status: 400 },
+        );
+      }
+      driver.set('passwordHash', await hashPassword(password));
+      changed.push('password');
+    }
+
     await driver.save({ validateModifiedOnly: true });
-    return NextResponse.json({ ...driver.toObject(), changed });
+    const safeDriver = driver.toObject();
+    delete safeDriver.passwordHash;
+    return NextResponse.json({ ...safeDriver, changed });
   } catch (error) {
     console.error('PATCH /api/driver/[id] error:', error);
     const message = error instanceof Error ? error.message : 'Server error';

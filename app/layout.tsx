@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+// @ts-ignore Next.js handles global CSS imports during build.
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CSCTravels",
-  description: "CSCTravels - Your Trusted Travel Partner",
+  title: "CSC Billings",
+  description: "CSCBillings - Your Trusted Billing Partner",
   icons: { icon: "/logo2.png" },
 };
 

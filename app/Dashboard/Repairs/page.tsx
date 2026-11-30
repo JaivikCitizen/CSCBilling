@@ -55,7 +55,7 @@ const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const vehicleLabel = (v: Vehicle) =>
   // Plates are "PENDING-####" until staff fill in the real registration, so
   // fall back to the short code the books use rather than showing that.
-  v.plate?.startsWith('PENDING') ? `${v.name} (${v.shortCode ?? '—'})` : `${v.plate}`;
+  v.plate?.startsWith('PENDING') ? `${v.name} (${v.shortCode ?? '—'})` : `${v.name} (${v.plate})`;
 
 export default function RepairsPage() {
   const [rows, setRows] = useState<Repair[]>([]);
@@ -120,14 +120,14 @@ export default function RepairsPage() {
 
   return (
     <div className="pb-16">
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Repairs & Servicing</h1>
           <p className="text-sm text-gray-500 mt-1">
             Workshop visits, parts, and what is due next.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
           <button
             onClick={() => exportRepairs(rows, exportLabel)}
             disabled={!rows.length}
