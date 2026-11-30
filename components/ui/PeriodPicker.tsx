@@ -263,13 +263,12 @@ export function PeriodPicker({
                   onMouseEnter={() => {
                     if (draftStart && !draftEnd) setHoverDate(current);
                   }}
-                  className={`h-8 w-full rounded-md text-xs font-medium transition ${
-                    isEndpoint
+                  className={`h-8 w-full rounded-md text-xs font-medium transition ${isEndpoint
                       ? 'bg-blue-600 font-bold text-white shadow-sm'
                       : inRange
                         ? 'bg-blue-50 text-blue-700 font-semibold'
                         : 'text-slate-700 hover:bg-slate-100'
-                  }`}
+                    }`}
                 >
                   {day}
                 </button>

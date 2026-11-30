@@ -73,6 +73,14 @@ export function useCurrentUser() {
   }, []);
 
   useEffect(() => {
+    // If we already have a cached user from localStorage, show the dashboard
+    // immediately instead of blocking with "Signing you in…" when returning
+    // from routes outside /Dashboard (like /invoice/[tripId]). We still
+    // verify the session cookie with /api/auth/me in the background.
+    if (user) {
+      setLoading(false);
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setTimedOut(true);
