@@ -1,6 +1,6 @@
 'use client';
-import React, { useEffect, useState } from 'react';
-import { Car, Menu, Bell, Settings, Plus, Edit, Trash2, MapPin, Calendar, X, User, Navigation, Clock, DollarSign, Package, Check, AlertCircle, FileText, Download } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Car, Menu, Bell, Settings, Plus, Edit, Trash2, MapPin, Calendar, X, User, Navigation, Clock, DollarSign, Package, Check, AlertCircle, FileText, Download, Search } from 'lucide-react';
 import Link from 'next/link';
 import { exportToExcel } from '@/lib/exportToExcel';
 import {
@@ -372,7 +372,20 @@ export default function DynamicTripsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [totalTripsCount, setTotalTripsCount] = useState(0);
+  const [companyTotalTrips, setCompanyTotalTrips] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchMountedRef = useRef(false);
+  const [tripStats, setTripStats] = useState({
+    activeTrips: 0,
+    completedTrips: 0,
+    totalRevenue: 0,
+  });
   const [loading, setLoading] = useState(true);
+  const [pageLoading, setPageLoading] = useState(false);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [assigningTrip, setAssigningTrip] = useState<Trip | null>(null);
   const [assignmentForm, setAssignmentForm] = useState({ driverId: '', vehicleId: '' });
@@ -596,10 +609,10 @@ export default function DynamicTripsPage() {
     setLoading(true);
     try {
       await Promise.all([
-        loadTrips(),
+        loadTrips(page, limit),
         loadCustomers(),
         loadVehicles(),
-        loadDrivers()
+        loadDrivers(),
       ]);
     } catch (error) {
       console.error('Error loading data:', error);
@@ -608,20 +621,60 @@ export default function DynamicTripsPage() {
     }
   };
 
-  const loadTrips = async () => {
+  // Debounced server-side search by customer name, phone, or invoice/trip ID
+  useEffect(() => {
+    if (!searchMountedRef.current) {
+      searchMountedRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPage(1);
+      void loadTrips(1, limit, searchQuery);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const loadTrips = async (targetPage = page, targetLimit = limit, q = searchQuery) => {
     try {
-      const res = await fetch('/api/trip');
+      setPageLoading(true);
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(targetLimit),
+      });
+      if (q.trim()) params.set('q', q.trim());
+
+      const res = await fetch(`/api/trip?${params.toString()}`, {
+        cache: 'no-store',
+      });
       if (!res.ok) throw new Error('Failed to fetch trips');
       const data = await res.json();
-      setTrips((Array.isArray(data.trips) ? data.trips : []).map((trip: ApiTrip) => normalizeTrip(trip)));
+      const normalized = (Array.isArray(data.trips) ? data.trips : []).map((trip: ApiTrip) => normalizeTrip(trip));
+      setTrips(normalized);
+      setTotalTripsCount(Number(data.total) ?? normalized.length);
+      setCompanyTotalTrips(Number(data.stats?.totalTrips) || Number(data.total) || normalized.length);
+      setTotalPages(Number(data.totalPages) || 1);
+      setTripStats({
+        activeTrips: Number(data.stats?.activeTrips) || 0,
+        completedTrips: Number(data.stats?.completedTrips) || 0,
+        totalRevenue: Number(data.stats?.totalRevenue) || 0,
+      });
     } catch (error) {
       console.error('Error loading trips:', error);
+    } finally {
+      setPageLoading(false);
     }
+  };
+
+  const handlePageChange = (nextPage: number, nextLimit = limit) => {
+    const clamped = Math.max(1, Math.min(nextPage, totalPages));
+    setPage(clamped);
+    setLimit(nextLimit);
+    void loadTrips(clamped, nextLimit, searchQuery);
   };
 
   const loadCustomers = async () => {
     try {
-      const res = await fetch('/api/customer');
+      const res = await fetch('/api/customer', { cache: 'no-store' });
       if (!res.ok) throw new Error('Failed to fetch customers');
       const data = await res.json();
       setCustomers(Array.isArray(data) ? data : []);
@@ -632,7 +685,7 @@ export default function DynamicTripsPage() {
 
   const loadVehicles = async () => {
     try {
-      const res = await fetch('/api/vehicle');
+      const res = await fetch('/api/vehicle', { cache: 'no-store' });
       if (!res.ok) throw new Error('Failed to fetch vehicles');
       const data = await res.json();
       setVehicles(Array.isArray(data) ? data : []);
@@ -643,7 +696,7 @@ export default function DynamicTripsPage() {
 
   const loadDrivers = async () => {
     try {
-      const res = await fetch('/api/driver?active=true');
+      const res = await fetch('/api/driver?active=true', { cache: 'no-store' });
       if (!res.ok) throw new Error('Failed to fetch drivers');
       const data = await res.json();
       setDrivers(Array.isArray(data) ? data : []);
@@ -1302,9 +1355,9 @@ export default function DynamicTripsPage() {
   //   }
   // };
 
-  const totalRevenue = trips.reduce((sum, t) => sum + (t.charges?.totalFare || 0), 0);
-  const activeTrips = trips.filter(t => ['pending', 'accepted', 'ongoing'].includes(t.status)).length;
-  const completedTrips = trips.filter(t => t.status === 'completed').length;
+  const totalRevenue = tripStats.totalRevenue;
+  const activeTrips = tripStats.activeTrips;
+  const completedTrips = tripStats.completedTrips;
 
   if (loading) {
     return (
@@ -1374,7 +1427,7 @@ export default function DynamicTripsPage() {
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
           {[
-            { label: 'Total Trips', value: trips.length, icon: Navigation, color: '#2563EB' },
+            { label: 'Total Trips', value: companyTotalTrips, icon: Navigation, color: '#2563EB' },
             { label: 'Active Trips', value: activeTrips, icon: Clock, color: '#F59E0B' },
             { label: 'Completed', value: completedTrips, icon: Package, color: '#10B981' },
             { label: 'Revenue', value: `₹${formatCurrency(totalRevenue)}`, icon: DollarSign, color: '#8B5CF6' }
@@ -1389,13 +1442,48 @@ export default function DynamicTripsPage() {
           ))}
         </div>
 
+        {/* Search Bar */}
+        <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by customer name, phone, or invoice ID (e.g. INV-0143)..."
+              className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-9 text-sm text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          {searchQuery.trim() && (
+            <p className="text-xs font-medium text-gray-500">
+              {pageLoading ? 'Searching...' : `${totalTripsCount} matching trip${totalTripsCount === 1 ? '' : 's'}`}
+            </p>
+          )}
+        </div>
+
         {/* Trips List */}
         <div className="grid grid-cols-1 gap-6">
           {trips.length === 0 ? (
             <div className="bg-white rounded-xl p-12 text-center" style={{ border: '1px solid #E5E7EB' }}>
               <Navigation className="w-16 h-16 mx-auto mb-4" style={{ color: '#9CA3AF' }} />
-              <h3 className="text-xl font-bold mb-2" style={{ color: '#1A2332' }}>No trips yet</h3>
-              <p style={{ color: '#5A6C7D' }}>Create your first trip to get started</p>
+              <h3 className="text-xl font-bold mb-2" style={{ color: '#1A2332' }}>
+                {searchQuery.trim() ? 'No matching trips found' : 'No trips yet'}
+              </h3>
+              <p style={{ color: '#5A6C7D' }}>
+                {searchQuery.trim()
+                  ? `No trips matched "${searchQuery.trim()}". Try another name or invoice ID.`
+                  : 'Create your first trip to get started'}
+              </p>
             </div>
           ) : (
             trips.map(trip => (
@@ -1610,6 +1698,91 @@ export default function DynamicTripsPage() {
             ))
           )}
         </div>
+
+        {/* Pagination Bar */}
+        {totalTripsCount > 0 && (
+          <div
+            className="mt-6 flex flex-col gap-3 rounded-xl bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between"
+            style={{ border: '1px solid #E5E7EB' }}
+          >
+            <div className="flex flex-wrap items-center gap-3 text-sm" style={{ color: '#5A6C7D' }}>
+              <span>
+                Showing{' '}
+                <strong style={{ color: '#1A2332' }}>
+                  {(page - 1) * limit + 1}–{Math.min(page * limit, totalTripsCount)}
+                </strong>{' '}
+                of <strong style={{ color: '#1A2332' }}>{totalTripsCount}</strong> trips
+              </span>
+              <select
+                value={limit}
+                onChange={(e) => handlePageChange(1, Number(e.target.value))}
+                className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 focus:border-blue-500 focus:outline-none"
+                aria-label="Trips per page"
+              >
+                <option value={10}>10 / page</option>
+                <option value={20}>20 / page</option>
+                <option value={50}>50 / page</option>
+              </select>
+              {pageLoading && (
+                <span className="text-xs font-medium text-blue-600">Updating...</span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={page <= 1 || pageLoading}
+                onClick={() => handlePageChange(page - 1)}
+                className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Previous
+              </button>
+
+              {Array.from({ length: totalPages }, (_, i) => i + 1)
+                .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
+                .reduce<(number | 'ellipsis')[]>((acc, p, idx, arr) => {
+                  if (idx > 0 && p - arr[idx - 1] > 1) acc.push('ellipsis');
+                  acc.push(p);
+                  return acc;
+                }, [])
+                .map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span key={`e-${idx}`} className="px-1.5 text-xs text-gray-400">
+                      ...
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      disabled={pageLoading}
+                      onClick={() => handlePageChange(item)}
+                      className={`min-w-[32px] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                        item === page
+                          ? 'text-white shadow-sm'
+                          : 'border border-gray-200 text-gray-700 hover:bg-gray-50'
+                      }`}
+                      style={
+                        item === page
+                          ? { background: 'linear-gradient(135deg, #2563EB 0%, #1E40AF 100%)' }
+                          : undefined
+                      }
+                    >
+                      {item}
+                    </button>
+                  ),
+                )}
+
+              <button
+                type="button"
+                disabled={page >= totalPages || pageLoading}
+                onClick={() => handlePageChange(page + 1)}
+                className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Create/Edit Trip Modal */}
         {showModal && (
