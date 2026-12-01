@@ -7,7 +7,7 @@ const CustomerSchema = new Schema<ICustomer>(
     companyId: { type: Schema.Types.ObjectId, ref: "CompanyAdmin", required: false },
     name: { type: String, required: true },
     phone: { type: String, required: false, unique: true, sparse: true },
-    email: { type: String, required: false, sparse: true, unique: true },
+    email: { type: String, required: false, sparse: true, unique: true, lowercase: true, trim: true },
 
     // Set only when the customer self-registered through the public website / mobile app.
     // Staff-created customer rows leave this empty.

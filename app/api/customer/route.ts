@@ -110,6 +110,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    const defaultPassword = password.trim() || phone
     const customer = await Customer.create({
       companyId: auth.companyId,
       name: body.name,
@@ -121,7 +122,7 @@ export async function POST(req: NextRequest) {
       idProof: body.idProof,
       feedback: body.feedback,
       status: body.status || "active",
-      ...(password ? { passwordHash: await hashPassword(password) } : {}),
+      passwordHash: await hashPassword(defaultPassword),
     })
 
     const safeCustomer = customer.toObject()

@@ -5,6 +5,7 @@ import Trip from "@/models/Trip"
 import Driver from "@/models/Driver"
 import Vehicle from "@/models/Vehicle"
 import { Customer } from "@/models/Customer"
+import { hashPassword } from "@/lib/auth"
 import { verifyToken } from "@/lib/jwt"
 import { ensureMembershipIndexes, findMembership } from "@/lib/membershipRegistry"
 import {
@@ -306,9 +307,11 @@ export async function POST(req: Request) {
 
     if (!customer && customerPhone) {
       customer = await Customer.create({
+        companyId,
         name: customerName,
         phone: customerPhone,
         address: body.customer?.address || "",
+        passwordHash: await hashPassword(customerPhone),
         ...(membership.memberId ? { memberId: membership.memberId } : {}),
         ...(membership.employeeId ? { employeeId: membership.employeeId } : {}),
       })
@@ -640,8 +643,10 @@ export async function PUT(req: Request) {
 
       if (!linkedCustomer && customerPhone) {
         linkedCustomer = await Customer.create({
+          companyId: trip.companyId,
           name: customerName,
           phone: customerPhone,
+          passwordHash: await hashPassword(customerPhone),
           ...(membership.memberId ? { memberId: membership.memberId } : {}),
           ...(membership.employeeId ? { employeeId: membership.employeeId } : {}),
         })

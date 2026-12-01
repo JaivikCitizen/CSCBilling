@@ -1,14 +1,36 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Customer from "@/models/Customer";
 import { comparePassword } from "@/lib/auth";
 import { signToken } from "@/lib/jwt";
 import { CUSTOMER_COOKIE } from "@/lib/customerAuth";
 
-export async function POST(req: Request) {
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function buildPhoneCandidates(input: string): string[] {
+  const stripped = input.replace(/[\s()-]/g, "");
+  const digits = stripped.replace(/\D/g, "");
+  const candidates = new Set<string>();
+  if (stripped) candidates.add(stripped);
+  if (digits) candidates.add(digits);
+  if (digits.length > 10) {
+    const last10 = digits.slice(-10);
+    candidates.add(last10);
+    candidates.add(`+91${last10}`);
+    candidates.add(`91${last10}`);
+  } else if (digits.length === 10) {
+    candidates.add(`+91${digits}`);
+    candidates.add(`91${digits}`);
+  }
+  return Array.from(candidates);
+}
+
+export async function POST(req: NextRequest) {
   try {
     await connectDB();
-    const { identifier, password } = await req.json();
+    const body = await req.json().catch(() => null);
+    const identifier = typeof body?.identifier === "string" ? body.identifier.trim() : "";
+    const password = typeof body?.password === "string" ? body.password : "";
 
     if (!identifier || !password) {
       return NextResponse.json({ error: "Identifier and password required" }, { status: 400 });
@@ -16,18 +38,25 @@ export async function POST(req: Request) {
 
     const isEmail = /@/.test(identifier);
     const query = isEmail
-      ? { email: identifier.toLowerCase().trim() }
-      : { phone: identifier.replace(/\s+/g, "") };
+      ? { email: new RegExp(`^${escapeRegex(identifier)}$`, "i") }
+      : { phone: { $in: buildPhoneCandidates(identifier) } };
 
     const customer = await Customer.findOne(query).select("+passwordHash");
-    if (!customer || !customer.passwordHash) {
+    if (!customer) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+    }
+
+    if (!customer.passwordHash) {
+      return NextResponse.json(
+        { error: "Password is not set for this account. Please register or set a password first." },
+        { status: 403 },
+      );
     }
 
     const ok = await comparePassword(password, customer.passwordHash);
     if (!ok) return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
 
-    if (customer.status !== "active") {
+    if (customer.status && customer.status !== "active") {
       return NextResponse.json({ error: "Account is not active" }, { status: 403 });
     }
 
@@ -36,6 +65,9 @@ export async function POST(req: Request) {
       role: "customer",
       ...(customer.companyId ? { companyId: customer.companyId } : {}),
     });
+
+    const forwardedProto = req.headers.get("x-forwarded-proto");
+    const isHttps = req.nextUrl.protocol === "https:" || forwardedProto === "https";
 
     const res = NextResponse.json({
       success: true,
@@ -51,7 +83,7 @@ export async function POST(req: Request) {
     });
     res.cookies.set(CUSTOMER_COOKIE, token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isHttps,
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
