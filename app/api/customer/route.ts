@@ -1,9 +1,10 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import mongoose from "mongoose"
 import { connectDB } from "@/lib/mongodb"
 import { Customer } from "@/models/Customer"
 import { hashPassword } from "@/lib/auth"
 import { ensureMembershipIndexes, findMembership } from "@/lib/membershipRegistry"
+import { requireSession } from "@/lib/apiAuth"
 
 const findDuplicateIdentity = (
   memberId: string,
@@ -24,11 +25,14 @@ const findDuplicateIdentity = (
 /* =========================
    GET — List Customers
 ========================= */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const auth = requireSession(req)
+    if ("response" in auth) return auth.response
+
     await connectDB()
 
-    const customers = await Customer.find()
+    const customers = await Customer.find({ companyId: auth.companyId })
       .sort({ createdAt: -1 })
       .lean()
 
@@ -45,8 +49,11 @@ export async function GET() {
 /* =========================
    POST — Create Customer
 ========================= */
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
+    const auth = requireSession(req)
+    if ("response" in auth) return auth.response
+
     await connectDB()
     const body = await req.json()
     const phone = String(body.phone ?? "").replace(/\s+/g, "") || undefined
@@ -57,7 +64,7 @@ export async function POST(req: Request) {
       )
     }
 
-    const existing = await Customer.findOne({ phone })
+    const existing = await Customer.findOne({ companyId: auth.companyId, phone })
 
     if (existing) {
       return NextResponse.json(
@@ -104,6 +111,7 @@ export async function POST(req: Request) {
     }
 
     const customer = await Customer.create({
+      companyId: auth.companyId,
       name: body.name,
       ...(phone ? { phone } : {}),
       email: body.email,
