@@ -8,6 +8,15 @@ import { signToken } from '@/lib/jwt';
 export async function POST(req: NextRequest) {
   try {
     await connectDB();
+
+    const adminCount = await CompanyAdmin.countDocuments();
+    if (adminCount > 0 && process.env.ALLOW_SIGNUP !== 'true') {
+      return NextResponse.json(
+        { error: 'Admin registration is disabled. Please sign in with your existing admin account.' },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
 
     const {

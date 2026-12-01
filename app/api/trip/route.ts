@@ -245,9 +245,7 @@ export async function POST(req: Request) {
       ? chargesInput.additionalServices
       : Array.isArray(body.additionalServices) ? body.additionalServices : []
     const discount = getTripDiscountAmount(subtotal, waitingCost, additionalServices, membership.discountPct)
-    const gstRate = additionalServices.some((service: { id?: string }) => service?.id === "fuel-charge")
-      ? 5
-      : Number(chargesInput.gstRate) === 5 ? 5 : 0
+    const gstRate = Number(chargesInput.gstRate) === 5 ? 5 : 0
     const tax = Math.round(getTripGstTaxableAmount(subtotal, discount, additionalServices) * gstRate) / 100
     const grossTotal = Math.max(0, subtotal - discount) + tax
     const clientPaidToDriver = Number(chargesInput.clientPaidToDriver ?? 0)
@@ -629,9 +627,7 @@ export async function PUT(req: Request) {
       const waitingCost = Math.max(0, Number(body.charges?.waitingCost) || 0)
       const subtotal = Math.max(0, Number(body.charges?.subtotal) || 0)
       const discount = getTripDiscountAmount(subtotal, waitingCost, additionalServices, membership.discountPct)
-      const gstRate = additionalServices.some((service: { id?: string }) => service?.id === "fuel-charge")
-        ? 5
-        : Number(body.charges?.gstRate) === 5 ? 5 : 0
+      const gstRate = Number(body.charges?.gstRate) === 5 ? 5 : 0
       const tax = Math.round(getTripGstTaxableAmount(subtotal, discount, additionalServices) * gstRate) / 100
       const grossTotal = Math.max(0, subtotal - discount) + tax
       const clientPaidToDriver = Number(

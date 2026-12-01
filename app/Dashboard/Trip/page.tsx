@@ -737,7 +737,8 @@ export default function DynamicTripsPage() {
     const totalKm = end > start ? end - start : 0;
     const selectedVehicle = vehicles.find(vehicle => vehicle._id === formData.vehicleId);
     const fuelMileage = Number.parseFloat(formData.fuelMileage)
-      || getVehicleFuelEfficiency(selectedVehicle);
+      || getVehicleFuelEfficiency(selectedVehicle)
+      || 15;
     const fuelQuantity = getFuelQuantity(totalKm, fuelMileage);
     const kmCost = totalKm * (Number(formData.ratePerKm) || 0);
     
@@ -793,7 +794,7 @@ export default function DynamicTripsPage() {
         ),
       })),
     );
-    const gstIncluded = formData.gstEnabled || formData.selectedServices.includes('fuel-charge');
+    const gstIncluded = formData.gstEnabled;
     const gstAmount = gstIncluded ? Math.round(taxableAmount * 5) / 100 : 0;
     const grossTotal = netAmount + gstAmount;
     const clientPaidToDriver = Math.max(0, Number(formData.clientPaidToDriver) || 0);
@@ -838,7 +839,7 @@ export default function DynamicTripsPage() {
       waitingTime: '0',
       selectedServices: [],
       servicePrices: defaultServicePrices(),
-      fuelMileage: '',
+      fuelMileage: '15',
       ratePerKm: String(COST_PER_KM),
       existingBaseFare: 0,
       existingDistanceCost: 0,
@@ -893,7 +894,7 @@ export default function DynamicTripsPage() {
           {},
         ),
       },
-      fuelMileage: fuelMileage > 0 ? String(fuelMileage) : '',
+      fuelMileage: String(fuelMileage > 0 ? fuelMileage : 15),
       ratePerKm: String(trip.charges.costPerKm || COST_PER_KM),
       existingDistanceCost: trip.charges.distanceCost || 0,
       existingBaseFare: Math.max(
@@ -981,8 +982,8 @@ export default function DynamicTripsPage() {
     }
     if (formData.selectedServices.includes('fuel-charge')) {
       const selectedVehicle = vehicles.find(vehicle => vehicle._id === formData.vehicleId);
-      if ((Number.parseFloat(formData.fuelMileage) || getVehicleFuelEfficiency(selectedVehicle)) <= 0) {
-        alert("Set this vehicle's fuel efficiency in Vehicle details before adding a fuel charge");
+      if ((Number.parseFloat(formData.fuelMileage) || getVehicleFuelEfficiency(selectedVehicle) || 15) <= 0) {
+        alert('Enter a valid mileage (km/L) for fuel calculation');
         return;
       }
       if (!Number.isFinite(Number(formData.servicePrices['fuel-charge'])) || Number(formData.servicePrices['fuel-charge']) <= 0) {
@@ -1866,14 +1867,13 @@ export default function DynamicTripsPage() {
                   <span>
                     <span className="block text-sm font-semibold" style={{ color: '#1A2332' }}>Include GST (5%)</span>
                     <span className="block text-xs mt-1" style={{ color: '#5A6C7D' }}>
-                      Other additional service prices are GST-inclusive; GST applies to the fare, extra-hour and fuel charges. Adding fuel automatically enables GST.
+                      Other additional service prices are GST-inclusive; GST applies to the fare, extra-hour and fuel charges only when enabled.
                     </span>
                   </span>
                   <input
                     type="checkbox"
                     checked={gstIncluded}
                     onChange={(e) => setFormData({ ...formData, gstEnabled: e.target.checked })}
-                    disabled={formData.selectedServices.includes('fuel-charge')}
                     className="h-5 w-5 accent-blue-600"
                     aria-label="Include GST on this trip"
                   />
@@ -2020,7 +2020,7 @@ export default function DynamicTripsPage() {
                         setFormData(prev => ({
                           ...prev,
                           vehicleId: e.target.value,
-                          fuelMileage: String(getVehicleFuelEfficiency(selectedVehicle) || ''),
+                          fuelMileage: String(getVehicleFuelEfficiency(selectedVehicle) || 15),
                         }));
                       }}
                       className="mt-1 w-full rounded-lg px-3 py-2.5"
@@ -2175,13 +2175,25 @@ export default function DynamicTripsPage() {
                           </div>
                         ) : service.id === 'fuel-charge' ? (
                           <div className="ml-7 flex w-full flex-wrap items-center gap-2">
-                            <span className="min-w-20 text-xs" style={{ color: '#5A6C7D' }}>
-                              {fuelMileage > 0 ? `${fuelQuantity.toFixed(2)} L ×` : 'Mileage unavailable'}
+                            <span className="min-w-16 text-xs font-medium" style={{ color: '#5A6C7D' }}>
+                              {fuelQuantity.toFixed(2)} L ×
                             </span>
-                            <span className="text-xs" style={{ color: '#5A6C7D' }}>
-                              Mileage: {fuelMileage > 0 ? `${fuelMileage} km/L` : 'Not set on vehicle'}
-                            </span>
-                            <div className="relative w-28">
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs" style={{ color: '#5A6C7D' }}>Mileage:</span>
+                              <input
+                                type="number"
+                                min="1"
+                                step="0.1"
+                                aria-label="Vehicle mileage in km/L"
+                                value={formData.fuelMileage}
+                                onChange={(e) => setFormData({ ...formData, fuelMileage: e.target.value })}
+                                placeholder="15"
+                                className="w-16 rounded-md px-2 py-1.5 text-sm"
+                                style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
+                              />
+                              <span className="text-xs" style={{ color: '#5A6C7D' }}>km/L</span>
+                            </div>
+                            <div className="relative w-24">
                               <span className="absolute left-2 top-1/2 -translate-y-1/2 text-sm" style={{ color: '#5A6C7D' }}>₹</span>
                               <input
                                 type="number"
@@ -2194,7 +2206,7 @@ export default function DynamicTripsPage() {
                                   servicePrices: { ...formData.servicePrices, [service.id]: e.target.value },
                                 })}
                                 placeholder="Rate/L"
-                                className="w-full rounded-md py-2 pl-6 pr-2 text-sm"
+                                className="w-full rounded-md py-1.5 pl-6 pr-2 text-sm"
                                 style={{ border: '1px solid #E5E7EB', color: '#1A2332', outline: 'none' }}
                               />
                             </div>
