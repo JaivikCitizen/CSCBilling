@@ -1,6 +1,6 @@
 'use client';
-import React, { useEffect, useState } from 'react';
-import { Car, Menu, Bell, Settings, Plus, Edit, Trash2, MapPin, Calendar, X, User, Navigation, Clock, DollarSign, Package, Check, AlertCircle, FileText, Download } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Car, Menu, Bell, Settings, Plus, Edit, Trash2, MapPin, Calendar, X, User, Navigation, Clock, DollarSign, Package, Check, AlertCircle, FileText, Download, Search } from 'lucide-react';
 import Link from 'next/link';
 import { exportToExcel } from '@/lib/exportToExcel';
 import {
@@ -375,7 +375,10 @@ export default function DynamicTripsPage() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [totalTripsCount, setTotalTripsCount] = useState(0);
+  const [companyTotalTrips, setCompanyTotalTrips] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchMountedRef = useRef(false);
   const [tripStats, setTripStats] = useState({
     activeTrips: 0,
     completedTrips: 0,
@@ -618,17 +621,37 @@ export default function DynamicTripsPage() {
     }
   };
 
-  const loadTrips = async (targetPage = page, targetLimit = limit) => {
+  // Debounced server-side search by customer name, phone, or invoice/trip ID
+  useEffect(() => {
+    if (!searchMountedRef.current) {
+      searchMountedRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPage(1);
+      void loadTrips(1, limit, searchQuery);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const loadTrips = async (targetPage = page, targetLimit = limit, q = searchQuery) => {
     try {
       setPageLoading(true);
-      const res = await fetch(`/api/trip?page=${targetPage}&limit=${targetLimit}`, {
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(targetLimit),
+      });
+      if (q.trim()) params.set('q', q.trim());
+
+      const res = await fetch(`/api/trip?${params.toString()}`, {
         cache: 'no-store',
       });
       if (!res.ok) throw new Error('Failed to fetch trips');
       const data = await res.json();
       const normalized = (Array.isArray(data.trips) ? data.trips : []).map((trip: ApiTrip) => normalizeTrip(trip));
       setTrips(normalized);
-      setTotalTripsCount(Number(data.total) || normalized.length);
+      setTotalTripsCount(Number(data.total) ?? normalized.length);
+      setCompanyTotalTrips(Number(data.stats?.totalTrips) || Number(data.total) || normalized.length);
       setTotalPages(Number(data.totalPages) || 1);
       setTripStats({
         activeTrips: Number(data.stats?.activeTrips) || 0,
@@ -646,7 +669,7 @@ export default function DynamicTripsPage() {
     const clamped = Math.max(1, Math.min(nextPage, totalPages));
     setPage(clamped);
     setLimit(nextLimit);
-    void loadTrips(clamped, nextLimit);
+    void loadTrips(clamped, nextLimit, searchQuery);
   };
 
   const loadCustomers = async () => {
@@ -1404,7 +1427,7 @@ export default function DynamicTripsPage() {
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
           {[
-            { label: 'Total Trips', value: totalTripsCount, icon: Navigation, color: '#2563EB' },
+            { label: 'Total Trips', value: companyTotalTrips, icon: Navigation, color: '#2563EB' },
             { label: 'Active Trips', value: activeTrips, icon: Clock, color: '#F59E0B' },
             { label: 'Completed', value: completedTrips, icon: Package, color: '#10B981' },
             { label: 'Revenue', value: `₹${formatCurrency(totalRevenue)}`, icon: DollarSign, color: '#8B5CF6' }
@@ -1419,13 +1442,48 @@ export default function DynamicTripsPage() {
           ))}
         </div>
 
+        {/* Search Bar */}
+        <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by customer name, phone, or invoice ID (e.g. INV-0143)..."
+              className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-9 text-sm text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          {searchQuery.trim() && (
+            <p className="text-xs font-medium text-gray-500">
+              {pageLoading ? 'Searching...' : `${totalTripsCount} matching trip${totalTripsCount === 1 ? '' : 's'}`}
+            </p>
+          )}
+        </div>
+
         {/* Trips List */}
         <div className="grid grid-cols-1 gap-6">
           {trips.length === 0 ? (
             <div className="bg-white rounded-xl p-12 text-center" style={{ border: '1px solid #E5E7EB' }}>
               <Navigation className="w-16 h-16 mx-auto mb-4" style={{ color: '#9CA3AF' }} />
-              <h3 className="text-xl font-bold mb-2" style={{ color: '#1A2332' }}>No trips yet</h3>
-              <p style={{ color: '#5A6C7D' }}>Create your first trip to get started</p>
+              <h3 className="text-xl font-bold mb-2" style={{ color: '#1A2332' }}>
+                {searchQuery.trim() ? 'No matching trips found' : 'No trips yet'}
+              </h3>
+              <p style={{ color: '#5A6C7D' }}>
+                {searchQuery.trim()
+                  ? `No trips matched "${searchQuery.trim()}". Try another name or invoice ID.`
+                  : 'Create your first trip to get started'}
+              </p>
             </div>
           ) : (
             trips.map(trip => (

@@ -115,18 +115,29 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url)
     const page = Math.max(1, Number(searchParams.get("page") || 1))
     const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || 10)))
+    const q = (searchParams.get("q") || "").trim()
     const skip = (page - 1) * limit
-    const filter = { companyId: new Types.ObjectId(companyId) }
+    const baseFilter = { companyId: new Types.ObjectId(companyId) }
+    const listFilter = q
+      ? {
+          ...baseFilter,
+          $or: [
+            { tripNumber: new RegExp(escapeRegex(q), "i") },
+            { "customer.name": new RegExp(escapeRegex(q), "i") },
+            { "customer.phone": new RegExp(escapeRegex(q), "i") },
+          ],
+        }
+      : baseFilter
 
     const [trips, total, agg] = await Promise.all([
-      Trip.find(filter)
+      Trip.find(listFilter)
         .sort({ "timing.tripDate": -1, createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
-      Trip.countDocuments(filter),
+      Trip.countDocuments(listFilter),
       Trip.aggregate([
-        { $match: filter },
+        { $match: baseFilter },
         {
           $group: {
             _id: null,
