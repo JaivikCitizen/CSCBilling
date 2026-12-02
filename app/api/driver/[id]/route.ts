@@ -22,10 +22,7 @@ export async function GET(
   try {
     await connectDB();
 
-    // ✅ THIS IS THE FIX
     const { id } = await context.params;
-
-    console.log('🔥 API DRIVER ID:', id);
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return NextResponse.json(
@@ -47,8 +44,8 @@ export async function GET(
       driver.vehicleId
         ? Promise.resolve(null)
         : Vehicle.findOne({ assignedDriverId: driver._id })
-            .select('name plate shortCode')
-            .lean(),
+          .select('name plate shortCode')
+          .lean(),
       Trip.countDocuments({ 'driver.driverId': driver._id, status: 'completed' }),
     ]);
     const vehicleLabel = assignedVehicle

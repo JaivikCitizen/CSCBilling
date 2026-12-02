@@ -1,11 +1,16 @@
 'use client';
+import { useState } from 'react';
 import Link from 'next/link';
 import NotificationBell from '@/components/ui/NotificationBell';
-import { Car, Users, TrendingUp, DollarSign, AlertCircle, Menu, Bell, Search, Settings, LogOut, LayoutDashboard, MapPin, FileText, Calendar } from 'lucide-react';
+import CheckMileageModal from '@/components/ui/CheckMileageModal';
+import { Gauge, Menu, Search, Settings } from 'lucide-react';
 
 export default function Topbar({ sidebarOpen, setSidebarOpen, user }: { sidebarOpen: boolean; setSidebarOpen: any; user: any }) {
+  const [showMileage, setShowMileage] = useState(false);
+
   return (
-    <div className="no-print fixed top-0 left-0 right-0 h-16 bg-white flex items-center px-4 md:px-6 z-50 shadow-sm" style={{ borderBottom: '1px solid #E5E7EB' }}>
+    <>
+      <div className="no-print fixed top-0 left-0 right-0 h-16 bg-white flex items-center px-4 md:px-6 z-50 shadow-sm" style={{ borderBottom: '1px solid #E5E7EB' }}>
         <button
           type="button"
           aria-label={sidebarOpen ? 'Close navigation' : 'Open navigation'}
@@ -31,6 +36,15 @@ export default function Topbar({ sidebarOpen, setSidebarOpen, user }: { sidebarO
           </div>
         </div>
         <div className="ml-auto flex items-center gap-1 sm:gap-3 md:gap-4">
+          <button
+            type="button"
+            onClick={() => setShowMileage(true)}
+            title="Check vehicle mileage & distance"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs sm:text-sm font-medium shrink-0"
+          >
+            <Gauge className="w-4 h-4" />
+            <span className="hidden sm:inline">Check Mileage</span>
+          </button>
           {/* Was a static icon with a permanently red dot. Now real alerts. */}
           <NotificationBell />
           <button className="p-2 hover:bg-gray-50 rounded-lg">
@@ -47,6 +61,8 @@ export default function Topbar({ sidebarOpen, setSidebarOpen, user }: { sidebarO
               .split(' ').filter(Boolean).map((n: string) => n[0]).join('').slice(0, 2).toUpperCase() || 'CS'}
           </Link>
         </div>
-    </div>
+      </div>
+      {showMileage && <CheckMileageModal onClose={() => setShowMileage(false)} />}
+    </>
   );
 }

@@ -12,6 +12,7 @@ import { amendmentFields } from '@/lib/amend';
  * = cashInHand      ← this is the books' "Total (₹)" column
  * - fuelExpense
  * - tollExpense     tolls, parking, and small on-road costs
+ * - rapidoRecharge  Rapido wallet / ID recharge
  * = netTotal
  * - transferToBank  paid into the company ICICI account
  * - cashGiven       handed to the office in cash
@@ -76,7 +77,12 @@ const DailySettlementSchema = new Schema(
      * any lines exist, so the itemised and summed views can never disagree.
      */
     fuelEntries: {
-      type: [{ _id: false, amount: { type: Number, min: 0 }, note: { type: String, default: '' } }],
+      type: [{
+        _id: false,
+        amount: { type: Number, min: 0 },
+        quantity: { type: Number, min: 0, default: null },
+        note: { type: String, default: '' },
+      }],
       default: [],
     },
     tollEntries: {
@@ -102,6 +108,7 @@ const DailySettlementSchema = new Schema(
 
     fuelExpense: money,
     tollExpense: money,
+    rapidoRecharge: money,
     totalExpense: money,
     netTotal: money,
 
@@ -188,7 +195,7 @@ DailySettlementSchema.pre('validate', function () {
     this.tollExpense = round2(sumOf(this.tollEntries as Array<{ amount?: number }>));
   }
 
-  const spent = (Number(this.fuelExpense) || 0) + (Number(this.tollExpense) || 0);
+  const spent = (Number(this.fuelExpense) || 0) + (Number(this.tollExpense) || 0) + (Number(this.rapidoRecharge) || 0);
   const inHand = (Number(this.openingBalance) || 0) + earned;
 
   this.totalEarnings = round2(earned);
@@ -202,6 +209,14 @@ DailySettlementSchema.pre('validate', function () {
 
 function round2(n: number) {
   return Math.round(n * 100) / 100;
+}
+
+const cachedFuelSchema = (models.DailySettlement?.schema?.path('fuelEntries') as { schema?: Schema } | undefined)?.schema;
+if (
+  models.DailySettlement &&
+  (!models.DailySettlement.schema.path('rapidoRecharge') || !cachedFuelSchema?.path('quantity'))
+) {
+  delete models.DailySettlement;
 }
 
 const DailySettlement =

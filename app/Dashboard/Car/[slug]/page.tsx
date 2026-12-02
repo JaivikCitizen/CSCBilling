@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Car, ArrowLeft, Edit, Plus, Wrench, FileText, DollarSign, Calendar, AlertTriangle, CheckCircle, Clock, TrendingUp, MapPin, X, User, Star, Bell } from 'lucide-react';
+import { Car, ArrowLeft, Edit, Plus, Wrench, FileText, DollarSign, Calendar, AlertTriangle, CheckCircle, Clock, TrendingUp, MapPin, X, User, Star, Bell, ExternalLink, Eye } from 'lucide-react';
 import Link from 'next/link';
 import VehicleEditor from '@/components/VehicleEditor';
 import { useParams, useRouter } from 'next/navigation';
@@ -32,9 +32,13 @@ interface Vehicle {
   maintenanceRecords: MaintenanceRecord[];
   photoUrl?: string;
   rcDocUrl?: string;
+  rcDocUrls?: string[];
   insuranceDocUrl?: string;
+  insuranceDocUrls?: string[];
   pollutionDocUrl?: string;
+  pollutionDocUrls?: string[];
   fitnessDocUrl?: string;
+  fitnessDocUrls?: string[];
   permitDocUrl?: string;
   shortCode?: string;
   company?: string;
@@ -58,6 +62,9 @@ interface Driver {
   rating: number;
   trips: number;
   status: 'available' | 'on-trip' | 'offline';
+  vehicleId?: string | null;
+  vehiclePlate?: string | null;
+  vehicleName?: string | null;
 }
 
 /*
@@ -90,6 +97,7 @@ export default function VehicleDetailPage() {
   const [showDriverModal, setShowDriverModal] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'maintenance' | 'documents'>('overview');
   const [availableDrivers, setAvailableDrivers] = useState<Driver[]>([]);
+  const [previewDocUrl, setPreviewDocUrl] = useState<string | null>(null);
   const [popup, setPopup] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const [maintenanceForm, setMaintenanceForm] = useState({
@@ -283,10 +291,36 @@ export default function VehicleDetailPage() {
   }
 
   const statusStyle = getStatusStyle(vehicle.status);
+  const toUrls = (arr?: string[], single?: string) => {
+    const list = Array.isArray(arr) ? arr.filter(Boolean) : [];
+    if (single && !list.includes(single)) list.unshift(single);
+    return list;
+  };
   const documents = [
-    { name: 'Insurance', number: vehicle.insurance, expiry: vehicle.insuranceExpiry },
-    { name: 'Pollution Certificate', number: vehicle.pollution, expiry: vehicle.pollutionExpiry },
-    { name: 'Fitness Certificate', number: vehicle.fitness, expiry: vehicle.fitnessExpiry }
+    {
+      name: 'RC (Registration Certificate)',
+      number: vehicle.rcNumber,
+      expiry: null as string | null,
+      urls: toUrls(vehicle.rcDocUrls, vehicle.rcDocUrl),
+    },
+    {
+      name: 'Insurance',
+      number: vehicle.insurance,
+      expiry: vehicle.insuranceExpiry,
+      urls: toUrls(vehicle.insuranceDocUrls, vehicle.insuranceDocUrl),
+    },
+    {
+      name: 'Pollution Certificate',
+      number: vehicle.pollution,
+      expiry: vehicle.pollutionExpiry,
+      urls: toUrls(vehicle.pollutionDocUrls, vehicle.pollutionDocUrl),
+    },
+    {
+      name: 'Fitness Certificate',
+      number: vehicle.fitness,
+      expiry: vehicle.fitnessExpiry,
+      urls: toUrls(vehicle.fitnessDocUrls, vehicle.fitnessDocUrl),
+    },
   ];
 
   return (
@@ -488,9 +522,44 @@ export default function VehicleDetailPage() {
 
                 {activeTab === 'documents' && (
                   <div className="space-y-4">
+                    {vehicle.photoUrl && (
+                      <div className="p-4 rounded-lg" style={{ border: '1px solid #E5E7EB' }}>
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="flex items-center gap-3">
+                            <Car className="w-6 h-6" style={{ color: '#2563EB' }} />
+                            <div>
+                              <p className="font-bold" style={{ color: '#1A2332' }}>Vehicle Photo</p>
+                              <p className="text-xs" style={{ color: '#9CA3AF' }}>{vehicle.plate}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDocUrl(vehicle.photoUrl!)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Preview
+                            </button>
+                            <a
+                              href={vehicle.photoUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              Open
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {documents.map((doc, idx) => {
                       const daysLeft = getDaysUntilExpiry(doc.expiry);
-                      const status = getExpiryStatus(daysLeft);
+                      const status = doc.expiry
+                        ? getExpiryStatus(daysLeft)
+                        : { icon: CheckCircle, color: '#2563EB', text: doc.urls.length > 0 ? 'Uploaded' : 'Recorded' };
                       return (
                         <div key={idx} className="p-4 rounded-lg" style={{ border: '1px solid #E5E7EB' }}>
                           <div className="flex items-center justify-between mb-3">
@@ -508,7 +577,9 @@ export default function VehicleDetailPage() {
                           </div>
                           <div className="flex items-center justify-between text-sm">
                             <span style={{ color: '#5A6C7D' }}>
-                              Expiry: {doc.expiry ? new Date(doc.expiry).toLocaleDateString('en-IN') : 'not recorded'}
+                              {doc.expiry
+                                ? `Expiry: ${new Date(doc.expiry).toLocaleDateString('en-IN')}`
+                                : 'No expiry date required'}
                             </span>
                             {daysLeft !== null && daysLeft <= 30 && daysLeft > 0 && (
                               <div className="flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full" style={{ backgroundColor: '#FEF3C7', color: '#D97706' }}>
@@ -521,6 +592,43 @@ export default function VehicleDetailPage() {
                                 <AlertTriangle className="w-3 h-3" />
                                 Expired
                               </div>
+                            )}
+                          </div>
+
+                          <div className="mt-3 pt-3 border-t border-gray-100">
+                            {doc.urls.length > 0 ? (
+                              <div className="flex flex-wrap gap-2">
+                                {doc.urls.map((url, uIdx) => {
+                                  const isPdf = /\.pdf(\?|$)/i.test(url);
+                                  return (
+                                    <div key={uIdx} className="flex items-center gap-1.5">
+                                      {!isPdf && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setPreviewDocUrl(url)}
+                                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition"
+                                        >
+                                          <Eye className="w-3.5 h-3.5" />
+                                          View {doc.urls.length > 1 ? `Page ${uIdx + 1}` : 'Document'}
+                                        </button>
+                                      )}
+                                      <a
+                                        href={url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                        {isPdf ? `Open PDF ${doc.urls.length > 1 ? uIdx + 1 : ''}` : 'Open'}
+                                      </a>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-gray-400">
+                                No document file uploaded yet (click Edit Vehicle to upload)
+                              </p>
                             )}
                           </div>
                         </div>
@@ -553,6 +661,15 @@ export default function VehicleDetailPage() {
                   </div>
 
                   <div className="space-y-2">
+                    {vehicle.assignedDriverId && (
+                      <Link
+                        href={`/Dashboard/Driver/${vehicle.assignedDriverId}`}
+                        className="block w-full text-center text-sm font-medium px-3 py-2 rounded-lg transition-all hover:bg-blue-50"
+                        style={{ color: '#2563EB', border: '1px solid #2563EB' }}
+                      >
+                        View Driver Details
+                      </Link>
+                    )}
                     <button 
                       onClick={() => setShowDriverModal(true)}
                       className="w-full text-sm font-medium px-3 py-2 rounded-lg transition-all hover:bg-green-50"
@@ -777,6 +894,19 @@ export default function VehicleDetailPage() {
                         <div className="flex-1">
                           <p className="font-bold" style={{ color: '#1A2332' }}>{driver.name}</p>
                           <p className="text-xs" style={{ color: '#5A6C7D' }}>{driver.phone}</p>
+                          <p className="mt-1 text-[11px] font-medium">
+                            {driver.vehicleId ? (
+                              <span className="inline-block rounded bg-amber-50 px-2 py-0.5 text-amber-800 border border-amber-200">
+                                {String(driver.vehicleId) === String(vehicle._id)
+                                  ? 'Assigned to this vehicle'
+                                  : `Assigned: ${driver.vehiclePlate || driver.vehicleName || 'Another vehicle'}`}
+                              </span>
+                            ) : (
+                              <span className="inline-block rounded bg-green-50 px-2 py-0.5 text-green-700 border border-green-200">
+                                Available (No vehicle)
+                              </span>
+                            )}
+                          </p>
                         </div>
                         <div className="text-right">
                           <div className="flex items-center gap-1 mb-1">
@@ -806,6 +936,46 @@ export default function VehicleDetailPage() {
                 Cancel
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Document Image Preview Modal */}
+      {previewDocUrl && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setPreviewDocUrl(null)}
+        >
+          <div
+            className="relative max-w-3xl w-full rounded-xl bg-white p-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-sm font-bold text-gray-800">Document Preview</span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewDocUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Open Original
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDocUrl(null)}
+                  className="rounded-lg p-1 text-gray-500 hover:bg-gray-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <img
+              src={previewDocUrl}
+              alt="Vehicle Document"
+              className="max-h-[75vh] w-full rounded-lg object-contain bg-gray-50"
+            />
           </div>
         </div>
       )}

@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
             totalEarnings: { $sum: '$totalEarnings' },
             fuelExpense: { $sum: '$fuelExpense' },
             tollExpense: { $sum: '$tollExpense' },
+            rapidoRecharge: { $sum: '$rapidoRecharge' },
             totalExpense: { $sum: '$totalExpense' },
             transferToBank: { $sum: '$transferToBank' },
             cashGiven: { $sum: '$cashGiven' },
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     const summary = totals[0] ?? {
-      totalEarnings: 0, fuelExpense: 0, tollExpense: 0,
+      totalEarnings: 0, fuelExpense: 0, tollExpense: 0, rapidoRecharge: 0,
       totalExpense: 0, transferToBank: 0, cashGiven: 0, duties: 0,
     };
     delete (summary as Record<string, unknown>)._id;
@@ -119,10 +120,14 @@ export async function POST(req: NextRequest) {
     const cleanEntries = (rows: unknown) =>
       Array.isArray(rows)
         ? rows
-            .map((r) => ({
-              amount: Math.max(Number((r as { amount?: unknown })?.amount) || 0, 0),
-              note: String((r as { note?: unknown })?.note ?? '').slice(0, 120),
-            }))
+            .map((r) => {
+              const qty = Number((r as { quantity?: unknown })?.quantity);
+              return {
+                amount: Math.max(Number((r as { amount?: unknown })?.amount) || 0, 0),
+                ...(Number.isFinite(qty) && qty > 0 ? { quantity: Math.round(qty * 1000) / 1000 } : {}),
+                note: String((r as { note?: unknown })?.note ?? '').slice(0, 120),
+              };
+            })
             .filter((r) => r.amount > 0)
         : [];
     const fuelEntries = cleanEntries(body.fuelEntries);
@@ -131,7 +136,12 @@ export async function POST(req: NextRequest) {
     const shift = body.shift === 'day' || body.shift === 'night' ? body.shift : null;
 
     // Carry yesterday's closing float forward unless the caller states one.
-    let openingBalance = Number(body.openingBalance);
+    const hasExplicitOpening =
+      body.openingBalance !== undefined &&
+      body.openingBalance !== null &&
+      body.openingBalance !== '' &&
+      Number.isFinite(Number(body.openingBalance));
+    let openingBalance = hasExplicitOpening ? Number(body.openingBalance) : NaN;
     if (!Number.isFinite(openingBalance)) {
       const previous = await DailySettlement.findOne({
         companyId: auth.companyId,
@@ -147,6 +157,7 @@ export async function POST(req: NextRequest) {
     const tollExpense = tollEntries.length
       ? tollEntries.reduce((a, r) => a + r.amount, 0)
       : Math.max(Number(body.tollExpense) || 0, 0);
+    const rapidoRecharge = Math.max(Number(body.rapidoRecharge) || 0, 0);
     const transferToBank = Math.max(Number(body.transferToBank) || 0, 0);
     const cashGiven = Math.max(Number(body.cashGiven) || 0, 0);
 
@@ -159,7 +170,7 @@ export async function POST(req: NextRequest) {
      */
     const totalEarnings = EARNING_CHANNELS.reduce((sum, k) => sum + earnings[k], 0);
     const cashInHand = openingBalance + totalEarnings;
-    const netTotal = cashInHand - fuelExpense - tollExpense;
+    const netTotal = cashInHand - fuelExpense - tollExpense - rapidoRecharge;
     const computedClosingBalance = Math.round((netTotal - transferToBank - cashGiven) * 100) / 100;
 
     // Staff may override what the driver is actually held to; otherwise the
@@ -202,6 +213,7 @@ export async function POST(req: NextRequest) {
       earnings,
       fuelExpense,
       tollExpense,
+      rapidoRecharge,
       transferToBank,
       cashGiven,
       closingBalance,

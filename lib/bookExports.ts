@@ -43,6 +43,7 @@ type SettlementRow = {
   cashInHand: number;
   fuelExpense: number;
   tollExpense: number;
+  rapidoRecharge?: number;
   totalExpense: number;
   netTotal: number;
   transferToBank: number;
@@ -75,6 +76,7 @@ const SETTLEMENT_COLUMNS: Column<SettlementRow>[] = [
   { header: 'Cash in hand', value: (r) => r.cashInHand },
   { header: 'Fuel', value: (r) => r.fuelExpense },
   { header: 'Toll/other', value: (r) => r.tollExpense },
+  { header: 'Rapido recharge', value: (r) => r.rapidoRecharge ?? 0 },
   { header: 'Total expense', value: (r) => r.totalExpense },
   { header: 'Net', value: (r) => r.netTotal },
   { header: 'To bank', value: (r) => r.transferToBank },
