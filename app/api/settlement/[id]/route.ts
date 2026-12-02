@@ -22,7 +22,7 @@ export const dynamic = 'force-dynamic';
 
 const EDITABLE = [
   'dutyType', 'dutyNote', 'shift',
-  'openingBalance', 'fuelExpense', 'tollExpense',
+  'openingBalance', 'fuelExpense', 'tollExpense', 'rapidoRecharge',
   'fuelEntries', 'tollEntries',
   'transferToBank', 'cashGiven', 'closingBalance',
   'notes', 'vehicleId',

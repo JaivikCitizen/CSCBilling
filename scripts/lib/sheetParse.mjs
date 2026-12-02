@@ -236,6 +236,8 @@ const FIELD_BY_LABEL = new Map(Object.entries({
   'total':               'totalEarnings',
   'fuelexpense':         'fuelExpense',
   'tollotherexpense':    'tollExpense',
+  'rapidorecharge':      'rapidoRecharge',
+  'repidorecharge':      'rapidoRecharge',
   'totalexpense':        'totalExpense',
   'nettotal':            'netTotal',
   'transfertoicici':     'transferToBank',
@@ -272,6 +274,7 @@ function blankSettlement() {
     totalEarnings: 0,
     fuelExpense: 0,
     tollExpense: 0,
+    rapidoRecharge: 0,
     totalExpense: 0,
     netTotal: 0,
     cashInHand: 0,
@@ -344,7 +347,7 @@ function reconcile(rec) {
   };
 
   const earned = EARNING_FIELDS.reduce((a, f) => a + (rec.earnings[f] || 0), 0);
-  const spent = (rec.fuelExpense || 0) + (rec.tollExpense || 0);
+  const spent = (rec.fuelExpense || 0) + (rec.tollExpense || 0) + (rec.rapidoRecharge || 0);
   const cashInHand = (rec.openingBalance || 0) + earned;
 
   rec.totalEarnings = round2(earned);

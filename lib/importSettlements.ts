@@ -9,10 +9,11 @@ type SettlementImport = {
   dutyType: 'day' | 'night' | 'leave' | 'off' | 'service' | 'unknown';
   dutyNote: string;
   shift: 'day' | 'night' | null;
-  openingBalance: number;
+  openingBalance?: number;
   earnings: Record<string, number>;
   fuelExpense: number;
   tollExpense: number;
+  rapidoRecharge: number;
   transferToBank: number;
   cashGiven: number;
   closingBalance: number;
@@ -110,13 +111,13 @@ function makeSettlement(
 ): RawSettlement {
   const earnings = Object.fromEntries(CHANNELS.map((channel) => [channel, 0])) as Record<string, number>;
   const earningsLabels: Record<(typeof CHANNELS)[number], string[]> = {
-    uber: ['uber'],
+    uber: ['uber', 'uber a/c', 'uber ac', 'uber account'],
     rapido: ['rapido'],
     uberCash: ['uber cash'],
     rapidoCash: ['rapido cash'],
     rapidoAccount: ['rapido a/c', 'rapido account', 'rapido ac'],
     upiBank: ['upi icici', 'upi bank', 'upi'],
-    personalUpi: ['personal upi'],
+    personalUpi: ['personal upi', 'personel upi'],
     offline: ['offline'],
     advance: ['advance'],
   };
@@ -126,8 +127,15 @@ function makeSettlement(
 
   const dutyOffice = valueFor(fields, ['duty office', 'duty', 'duty type']);
   const time = clean(valueFor(fields, ['duty time', 'duty note']));
-  const otherExpenses = amount(valueFor(fields, ['rapido recharge']))
-    + amount(valueFor(fields, ['toll/other expense', 'toll other expense', 'toll', 'other expense']));
+  const tollExpense = amount(
+    valueFor(fields, ['toll/other expense', 'toll other expense', 'toll expense', 'toll', 'other expense']),
+  );
+  const rapidoRecharge = amount(
+    valueFor(fields, ['rapido recharge', 'repido recharge', 'rapido recharge ₹', 'repido recharge ₹']),
+  );
+
+  const rawOpening = valueFor(fields, ['opening balance', 'opening balance ₹', 'opening', 'opening bal']);
+  const hasOpeningBalance = clean(rawOpening) !== '';
 
   return {
     date,
@@ -135,10 +143,11 @@ function makeSettlement(
     dutyType: dutyType(dutyOffice),
     dutyNote: time,
     shift: null,
-    openingBalance: amount(valueFor(fields, ['opening balance', 'opening balance ₹'])),
+    ...(hasOpeningBalance ? { openingBalance: amount(rawOpening) } : {}),
     earnings,
     fuelExpense: amount(valueFor(fields, ['fuel expense', 'fuel'])),
-    tollExpense: otherExpenses,
+    tollExpense,
+    rapidoRecharge,
     transferToBank: amount(valueFor(fields, ['transfer to icici', 'transfer to bank', 'to bank'])),
     cashGiven: amount(valueFor(fields, ['given cash', 'cash to office', 'cash given'])),
     closingBalance: amount(valueFor(fields, ['rest amount', 'carried forward', 'closing balance'])),
@@ -241,10 +250,29 @@ export async function getSettlementSheetNames(file: File) {
   return workbook.map(({ sheet }) => sheet);
 }
 
-export async function importSettlements(file: File, drivers: Driver[], sheetName?: string) {
-  validateWorkbook(file);
+export type UnresolvedDriver = {
+  sheetName: string;
+  reason: 'unmatched' | 'ambiguous';
+  candidates: Driver[];
+  count: number;
+};
 
-  const workbook = await readXlsxFile(file);
+export type SettlementImportResult = {
+  total: number;
+  imported: number;
+  importedItems: { driverName: string; sheetName: string; date: string }[];
+  skippedItems: { sheetName: string; date: string; reason: 'unmatched' | 'ambiguous' }[];
+  failures: string[];
+  skipped: number;
+  skippedNames: string[];
+  months: string[];
+};
+
+function parseWorkbookRows(
+  workbook: Awaited<ReturnType<typeof readXlsxFile>>,
+  fileName: string,
+  sheetName?: string,
+) {
   if (workbook.length > 1 && !sheetName) {
     throw new Error('Choose the worksheet you want to import.');
   }
@@ -256,40 +284,124 @@ export async function importSettlements(file: File, drivers: Driver[], sheetName
   }
   const rawRows = selectedSheets.flatMap(({ sheet: worksheetName, data }) => {
     const rows = data as unknown[][];
-    const flat = flatRows(rows, worksheetName, file.name);
-    return flat.length ? flat : groupedRows(rows, worksheetName, file.name);
+    const flat = flatRows(rows, worksheetName, fileName);
+    return flat.length ? flat : groupedRows(rows, worksheetName, fileName);
   });
   if (!rawRows.length) {
     throw new Error('No settlement rows found. Check that the sheet has Date and Driver Name rows.');
   }
+  return { rawRows, selectedSheets };
+}
+
+function matchDriver(
+  sheetDriverName: string,
+  drivers: Driver[],
+  driverEntries: { driver: Driver; names: string[] }[],
+  driverOverrides?: Record<string, string>,
+): { driver?: Driver; reason?: 'unmatched' | 'ambiguous'; candidates: Driver[] } {
+  const sheetNameKey = keyOf(sheetDriverName);
+  const overrideId = driverOverrides?.[sheetDriverName] ?? driverOverrides?.[sheetNameKey];
+  if (overrideId) {
+    const found = drivers.find((d) => d._id === overrideId);
+    if (found) return { driver: found, candidates: [found] };
+  }
+
+  const distinctDrivers = (entries: typeof driverEntries) =>
+    [...new Map(entries.map(({ driver }) => [driver._id, driver])).values()];
+
+  let matches = distinctDrivers(
+    driverEntries.filter(({ names }) => names.some((name) => keyOf(name) === sheetNameKey)),
+  );
+
+  // Older books often use a driver's first name while the app stores their
+  // full name (for example, "Ramesh" in the sheet and "Ramesh Kumar" in the app).
+  if (matches.length === 0 && !/\s/.test(clean(sheetDriverName))) {
+    matches = distinctDrivers(
+      driverEntries.filter(({ names }) =>
+        names.some((name) => keyOf(name.split(/\s+/)[0]) === sheetNameKey),
+      ),
+    );
+  }
+
+  if (matches.length === 1) return { driver: matches[0], candidates: matches };
+  if (matches.length > 1) return { reason: 'ambiguous', candidates: matches };
+  return { reason: 'unmatched', candidates: [] };
+}
+
+export async function inspectSettlementImport(
+  file: File,
+  drivers: Driver[],
+  sheetName?: string,
+): Promise<{ totalRows: number; matchedRows: number; unresolved: UnresolvedDriver[] }> {
+  validateWorkbook(file);
+  const workbook = await readXlsxFile(file);
+  const { rawRows } = parseWorkbookRows(workbook, file.name, sheetName);
 
   const driverEntries = drivers.map((driver) => ({
     driver,
     names: [driver.name, ...(driver.aliases ?? [])].filter(Boolean),
   }));
-  const distinctDrivers = (entries: typeof driverEntries) =>
-    [...new Map(entries.map(({ driver }) => [driver._id, driver])).values()];
-  const resolvedRows: { row: RawSettlement; driver: Driver }[] = [];
+
+  let matchedRows = 0;
+  const unresolvedMap = new Map<string, UnresolvedDriver>();
+
+  for (const row of rawRows) {
+    const res = matchDriver(row.driverName, drivers, driverEntries);
+    if (res.driver) {
+      matchedRows += 1;
+    } else {
+      const k = keyOf(row.driverName) || row.driverName;
+      const existing = unresolvedMap.get(k);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        unresolvedMap.set(k, {
+          sheetName: row.driverName,
+          reason: res.reason ?? 'unmatched',
+          candidates: res.candidates,
+          count: 1,
+        });
+      }
+    }
+  }
+
+  return {
+    totalRows: rawRows.length,
+    matchedRows,
+    unresolved: [...unresolvedMap.values()],
+  };
+}
+
+export async function importSettlements(
+  file: File,
+  drivers: Driver[],
+  sheetName?: string,
+  driverOverrides?: Record<string, string>,
+): Promise<SettlementImportResult> {
+  validateWorkbook(file);
+
+  const workbook = await readXlsxFile(file);
+  const { rawRows, selectedSheets } = parseWorkbookRows(workbook, file.name, sheetName);
+
+  const driverEntries = drivers.map((driver) => ({
+    driver,
+    names: [driver.name, ...(driver.aliases ?? [])].filter(Boolean),
+  }));
+  const resolvedRows: { row: RawSettlement; driver: Driver; sheetName: string }[] = [];
+  const skippedItems: { sheetName: string; date: string; reason: 'unmatched' | 'ambiguous' }[] = [];
   const unknownNames = new Set<string>();
   const ambiguousNames = new Set<string>();
 
   for (const row of rawRows) {
-    const sheetNameKey = keyOf(row.driverName);
-    let matches = distinctDrivers(driverEntries.filter(({ names }) =>
-      names.some((name) => keyOf(name) === sheetNameKey),
-    ).map((entry) => entry));
-
-    // Older books often use a driver's first name while the app stores their
-    // full name (for example, "Ramesh" in the sheet and "Ramesh Kumar" in the app).
-    if (matches.length === 0 && !/\s/.test(clean(row.driverName))) {
-      matches = distinctDrivers(driverEntries.filter(({ names }) =>
-        names.some((name) => keyOf(name.split(/\s+/)[0]) === sheetNameKey),
-      ).map((entry) => entry));
+    const res = matchDriver(row.driverName, drivers, driverEntries, driverOverrides);
+    if (res.driver) {
+      resolvedRows.push({ row, driver: res.driver, sheetName: row.driverName });
+    } else {
+      const reason = res.reason ?? 'unmatched';
+      skippedItems.push({ sheetName: row.driverName, date: row.date, reason });
+      if (reason === 'ambiguous') ambiguousNames.add(row.driverName);
+      else unknownNames.add(row.driverName);
     }
-
-    if (matches.length === 1) resolvedRows.push({ row, driver: matches[0] });
-    else if (matches.length > 1) ambiguousNames.add(row.driverName);
-    else unknownNames.add(row.driverName);
   }
 
   if (resolvedRows.length === 0) {
@@ -300,26 +412,41 @@ export async function importSettlements(file: File, drivers: Driver[], sheetName
 
   // The legacy book has one row per driver per date. If a sheet repeats that
   // row, the last version wins and the API upsert keeps the database unique.
-  const uniqueRows = new Map<string, SettlementImport>();
-  for (const { row, driver } of resolvedRows) {
-    const record = { ...row, driverId: driver._id, driverName: driver.name };
+  const uniqueRows = new Map<string, SettlementImport & { sheetDriverName: string }>();
+  for (const { row, driver, sheetName: sheetDriverName } of resolvedRows) {
+    const record = { ...row, driverId: driver._id, driverName: driver.name, sheetDriverName };
     uniqueRows.set(`${record.date}:${driver._id}`, record);
   }
 
+  // Process chronologically so any row without an explicit Opening Balance
+  // carries forward the previous day's Rest Amount (closingBalance).
+  const orderedRows = [...uniqueRows.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const lastClosingByDriver = new Map<string, number>();
+
   let imported = 0;
+  const importedItems: { driverName: string; sheetName: string; date: string }[] = [];
   const failures: string[] = [];
-  for (const row of uniqueRows.values()) {
+  for (const row of orderedRows) {
     try {
+      const { sheetDriverName, ...cleanRow } = row;
+      const payload =
+        cleanRow.openingBalance === undefined && lastClosingByDriver.has(cleanRow.driverId)
+          ? { ...cleanRow, openingBalance: lastClosingByDriver.get(cleanRow.driverId) }
+          : cleanRow;
       const response = await fetch('/api/settlement', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(row),
+        body: JSON.stringify(payload),
       });
       const result = await response.json();
       if (!response.ok) {
         failures.push(`${row.driverName} (${row.date}): ${result.error ?? 'Could not save'}`);
       } else {
         imported += 1;
+        importedItems.push({ driverName: row.driverName, sheetName: sheetDriverName, date: row.date });
+        if (result.closingBalance !== undefined && result.closingBalance !== null) {
+          lastClosingByDriver.set(row.driverId, Number(result.closingBalance) || 0);
+        }
       }
     } catch (error) {
       failures.push(`${row.driverName} (${row.date}): ${error instanceof Error ? error.message : String(error)}`);
@@ -329,8 +456,10 @@ export async function importSettlements(file: File, drivers: Driver[], sheetName
   return {
     total: uniqueRows.size,
     imported,
+    importedItems,
+    skippedItems,
     failures,
-    skipped: rawRows.length - resolvedRows.length,
+    skipped: skippedItems.length,
     skippedNames: [...new Set([...unknownNames, ...ambiguousNames])],
     months: [...new Set([...uniqueRows.values()].map((row) => row.date.slice(0, 7)))].sort(),
   };

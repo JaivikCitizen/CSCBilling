@@ -288,6 +288,7 @@ async function importSettlements(records, companyId, driverIds, stats) {
             cashInHand: r.cashInHand,
             fuelExpense: r.fuelExpense,
             tollExpense: r.tollExpense,
+            rapidoRecharge: r.rapidoRecharge ?? 0,
             totalExpense: r.totalExpense,
             netTotal: r.netTotal,
             transferToBank: r.transferToBank,

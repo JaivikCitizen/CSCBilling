@@ -52,6 +52,7 @@ export async function syncCashBookForDates(
         },
         fuel: { $sum: '$fuelExpense' },
         toll: { $sum: '$tollExpense' },
+        rapidoRecharge: { $sum: '$rapidoRecharge' },
       },
     },
   ]);
@@ -73,6 +74,7 @@ export async function syncCashBookForDates(
             'credits.offlineRide': Math.round(r?.cashOffline ?? 0),
             'debits.cng': Math.round(r?.fuel ?? 0),
             'debits.toll': Math.round(r?.toll ?? 0),
+            'debits.other': Math.round(r?.rapidoRecharge ?? 0),
             derivedFromDailyBook: true,
             derivedAt: new Date(),
           },

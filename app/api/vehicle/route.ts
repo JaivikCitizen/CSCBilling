@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Vehicle from '@/models/Vehicle';
+import Driver from '@/models/Driver';
 import { connectDB } from '@/lib/mongodb';
 
 export const dynamic = 'force-dynamic';
@@ -7,8 +8,31 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     await connectDB();
-    const vehicles = await Vehicle.find().sort({ createdAt: -1 });
-    return NextResponse.json(vehicles);
+    const [vehicles, assignedDrivers] = await Promise.all([
+      Vehicle.find().sort({ createdAt: -1 }).lean(),
+      Driver.find({ vehicleId: { $ne: null } }).select('name vehicleId').lean(),
+    ]);
+
+    const driverByVehicleId = new Map<string, { id: string; name: string }>();
+    for (const d of assignedDrivers) {
+      if (d.vehicleId) {
+        driverByVehicleId.set(String(d.vehicleId), {
+          id: String(d._id),
+          name: d.name,
+        });
+      }
+    }
+
+    const enriched = vehicles.map((v: any) => {
+      const linked = driverByVehicleId.get(String(v._id));
+      return {
+        ...v,
+        assignedDriverId: linked?.id ?? v.assignedDriverId ?? null,
+        assignedDriverName: linked?.name ?? v.assignedDriverName ?? null,
+      };
+    });
+
+    return NextResponse.json(enriched);
   } catch (error) {
     console.error('Error fetching vehicles:', error);
     return NextResponse.json(
