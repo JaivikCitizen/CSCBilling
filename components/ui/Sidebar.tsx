@@ -31,6 +31,7 @@ interface SidebarProps {
 const menuItems = [
   { label: 'Dashboard', href: '/Dashboard', icon: LayoutDashboard },
   { label: 'Trips', href: '/Dashboard/Trip', icon: Calendar },
+  { label: 'Trip Invoice', href: '/Dashboard/Trip-Invoice', icon: FileText },
   { label: 'Rides (App)', href: '/Dashboard/Rides', icon: MapPin },
   { label: 'Daily Book', href: '/Dashboard/DailyBook', icon: BookOpen },
   { label: 'Drivers', href: '/Dashboard/Driver', icon: Users },

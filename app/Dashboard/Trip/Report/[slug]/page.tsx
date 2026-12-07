@@ -43,7 +43,7 @@ export default function TripDetailsPage() {
   const [error, setError] = useState("");
 
   React.useEffect(() => {
-    console.log("Trip ID:", id);
+    // console.log("Trip ID:", id);
     if (!id) return;
 
     const fetchTrip = async () => {
