@@ -23,6 +23,8 @@ export interface SchoolInvoiceData {
   billingPeriod: string;
   schoolCode: string;
   attn: string;
+  showSchoolCode?: boolean;
+  showAttn?: boolean;
   recipientTitle: string;
   schoolNameAddress: string;
   items: SchoolInvoiceItem[];
@@ -31,7 +33,11 @@ export interface SchoolInvoiceData {
   accountNumber: string;
   ifscCode: string;
   paymentNote: string;
+  paymentTerms?: string;
+  showTerms?: boolean;
   signatoryCompany: string;
+  showStamp?: boolean;
+  showQr?: boolean;
 }
 
 const ONES = [
@@ -216,16 +222,22 @@ export function SchoolInvoice({ data }: { data: SchoolInvoiceData }) {
               <span style={{ color: '#64748B', fontWeight: '600' }}>Billing Period:</span>
               <strong style={{ color: '#0F172A', textAlign: 'right' }}>{data.billingPeriod || '—'}</strong>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-              <span style={{ color: '#64748B', fontWeight: '600', whiteSpace: 'nowrap' }}>School Code:</span>
-              <strong style={{ color: '#0F172A', textAlign: 'right' }}>{data.schoolCode || '—'}</strong>
-            </div>
-            {data.attn && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                <span style={{ color: '#64748B', fontWeight: '600', whiteSpace: 'nowrap' }}>Attn:</span>
-                <strong style={{ color: '#0F172A', textAlign: 'right' }}>{data.attn}</strong>
-              </div>
-            )}
+            {(data.showSchoolCode ?? true) &&
+              data.schoolCode &&
+              data.schoolCode.trim() !== '—' && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748B', fontWeight: '600', whiteSpace: 'nowrap' }}>School Code:</span>
+                  <strong style={{ color: '#0F172A', textAlign: 'right' }}>{data.schoolCode}</strong>
+                </div>
+              )}
+            {(data.showAttn ?? true) &&
+              data.attn &&
+              data.attn.trim() !== '—' && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748B', fontWeight: '600', whiteSpace: 'nowrap' }}>Attn:</span>
+                  <strong style={{ color: '#0F172A', textAlign: 'right' }}>{data.attn}</strong>
+                </div>
+              )}
           </div>
         </div>
 
@@ -316,21 +328,51 @@ export function SchoolInvoice({ data }: { data: SchoolInvoiceData }) {
           </div>
         </div>
 
-        {/* Payment Request Note */}
-        <div
-          style={{
-            fontSize: '11.5px',
-            color: '#334155',
-            lineHeight: 1.5,
-            marginBottom: '14px',
-            padding: '8px 12px',
-            background: '#F8FAFC',
-            borderLeft: '3px solid #2563EB',
-            borderRadius: '4px',
-          }}
-        >
-          {paymentNoteText}
-        </div>
+        {/* ===== TERMS & CONDITIONS (above Payment Terms) ===== */}
+        {(data.showTerms ?? true) && data.paymentTerms && data.paymentTerms.trim() !== '' && (
+          <div
+            style={{
+              border: '1px solid #CBD5E1',
+              borderRadius: '10px',
+              overflow: 'hidden',
+              marginBottom: '12px',
+            }}
+          >
+            <div
+              style={{
+                background: '#F1F5F9',
+                padding: '7px 14px',
+                fontSize: '11px',
+                fontWeight: '800',
+                color: '#0F172A',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                borderBottom: '1px solid #CBD5E1',
+              }}
+            >
+              Terms &amp; Conditions
+            </div>
+            <div
+              style={{
+                padding: '9px 14px',
+                background: '#FFFFFF',
+                fontSize: '10.5px',
+                lineHeight: 1.55,
+                color: '#334155',
+              }}
+            >
+              {data.paymentTerms
+                .split('\n')
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .map((line, idx) => (
+                  <div key={idx} style={{ marginBottom: '2px' }}>
+                    • {line}
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
 
         {/* ===== PAYMENT TERMS & ACCOUNT DETAILS ===== */}
         <div
@@ -339,7 +381,7 @@ export function SchoolInvoice({ data }: { data: SchoolInvoiceData }) {
             border: '1px solid #CBD5E1',
             borderRadius: '10px',
             overflow: 'hidden',
-            marginBottom: '18px',
+            marginBottom: '16px',
           }}
         >
           <div
@@ -354,33 +396,88 @@ export function SchoolInvoice({ data }: { data: SchoolInvoiceData }) {
               borderBottom: '1px solid #CBD5E1',
             }}
           >
-            Payment Terms & Account Details
+            Payment Terms &amp; Account Details
           </div>
+          {paymentNoteText && (
+            <div
+              style={{
+                padding: '8px 14px',
+                fontSize: '11px',
+                color: '#334155',
+                lineHeight: 1.5,
+                background: '#F8FAFC',
+                borderBottom: '1px solid #E2E8F0',
+              }}
+            >
+              {paymentNoteText}
+            </div>
+          )}
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: '8px 16px',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
               padding: '10px 14px',
               fontSize: '11.5px',
             }}
           >
-            <div>
-              <span style={{ color: '#64748B' }}>Account Name: </span>
-              <strong style={{ color: '#0F172A' }}>{data.accountName}</strong>
+            <div style={{ lineHeight: 1.7, flex: '1 1 260px' }}>
+              <div>
+                <span style={{ color: '#64748B' }}>Account Name: </span>
+                <strong style={{ color: '#0F172A' }}>{data.accountName}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748B' }}>Bank Name: </span>
+                <strong style={{ color: '#0F172A' }}>{data.bankName}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748B' }}>Account Number: </span>
+                <strong style={{ color: '#0F172A' }}>{data.accountNumber}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748B' }}>IFSC Code: </span>
+                <strong style={{ color: '#0F172A' }}>{data.ifscCode}</strong>
+              </div>
             </div>
-            <div>
-              <span style={{ color: '#64748B' }}>Bank Name: </span>
-              <strong style={{ color: '#0F172A' }}>{data.bankName}</strong>
-            </div>
-            <div>
-              <span style={{ color: '#64748B' }}>Account Number: </span>
-              <strong style={{ color: '#0F172A' }}>{data.accountNumber}</strong>
-            </div>
-            <div>
-              <span style={{ color: '#64748B' }}>IFSC Code: </span>
-              <strong style={{ color: '#0F172A' }}>{data.ifscCode}</strong>
-            </div>
+
+            {(data.showQr ?? true) && (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  border: '1px solid #CBD5E1',
+                  borderRadius: '8px',
+                  padding: '6px 10px',
+                  background: '#FFFFFF',
+                  flexShrink: 0,
+                }}
+              >
+                <img
+                  src="/scanner.jpeg"
+                  alt="UPI Payment QR Code"
+                  style={{
+                    width: '74px',
+                    height: '74px',
+                    objectFit: 'contain',
+                    backgroundColor: '#FFFFFF',
+                    filter: 'contrast(1.2)',
+                  }}
+                />
+                <div style={{ lineHeight: 1.35 }}>
+                  <div style={{ fontSize: '11px', fontWeight: '800', color: '#15803D', letterSpacing: '0.04em' }}>
+                    SCAN TO PAY
+                  </div>
+                  <div style={{ fontSize: '10px', color: '#64748B', marginTop: '2px' }}>
+                    UPI / QR Instant
+                    <br />
+                    Payment Accepted
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -398,9 +495,23 @@ export function SchoolInvoice({ data }: { data: SchoolInvoiceData }) {
             Subject to Patna Jurisdiction • Computer-generated invoice
           </div>
           <div style={{ textAlign: 'right', minWidth: '220px' }}>
-            <div style={{ fontSize: '11px', fontWeight: '700', color: '#0F172A', marginBottom: '34px' }}>
+            <div style={{ fontSize: '11px', fontWeight: '700', color: '#0F172A', marginBottom: (data.showStamp ?? true) ? '4px' : '34px' }}>
               Authorized Signatory
             </div>
+            {(data.showStamp ?? true) && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '2px' }}>
+                <img
+                  src="/stamp-signature.jpg"
+                  alt="Authorized Sign and Stamp"
+                  style={{
+                    width: '120px',
+                    height: '80px',
+                    objectFit: 'contain',
+                    mixBlendMode: 'multiply',
+                  }}
+                />
+              </div>
+            )}
             <div style={{ borderTop: '1.5px solid #0F172A', paddingTop: '5px' }}>
               <div style={{ fontSize: '10.5px', color: '#64748B' }}>(Seal & Signature)</div>
               <div style={{ fontSize: '11px', fontWeight: '700', color: '#0F172A', marginTop: '1px' }}>

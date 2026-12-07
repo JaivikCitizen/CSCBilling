@@ -29,7 +29,7 @@ interface FleetVehicle {
   plate: string;
 }
 
-const STORAGE_KEY = 'csc_school_invoice_draft_v1';
+const STORAGE_KEY = 'csc_school_invoice_draft_v5';
 
 const createDefaultData = (): SchoolInvoiceData => ({
   companyName: 'CSC TRAVEL SERVICES PRIVATE LIMITED',
@@ -38,30 +38,25 @@ const createDefaultData = (): SchoolInvoiceData => ({
   phone: '+91 98731 01537',
   address: 'G, A P Villa, Road No. 8, Near SBI ATM, Sanjay Gandhi Nagar, Patna – 800020, Bihar',
   invoiceTitle: 'INVOICE FOR VEHICLE RENTAL SERVICES',
-  invoiceNo: 'CSC/2026-27/003',
-  invoiceDate: new Date().toISOString().slice(0, 10),
-  billingPeriod: 'Oct 1, 2026 to Oct 31, 2026',
-  schoolCode: '65698 / 330701',
-  attn: 'Mr. Jyoti Prakash',
-  recipientTitle: 'The Transport Manager / Management',
-  schoolNameAddress: 'Shemford Futuristic School Udaini, Patna – 804453, Bihar',
+  invoiceNo: 'CSC/2026-27/101',
+  invoiceDate: '2026-12-07',
+  billingPeriod: 'Dec 7, 2026 to Jan 7, 2027',
+  schoolCode: '',
+  attn: '',
+  showSchoolCode: false,
+  showAttn: false,
+  recipientTitle: 'VISION EIS CONSULTING PVT. LTD.',
+  schoolNameAddress:
+    'Office No. 1, 5th Floor, Stellar 1425, Plot No. 5, Sector-142, Noida – 201305, Uttar Pradesh. Mob.: +91-90452 68001',
   items: [
     {
       id: 'item-1',
       description:
         'Monthly Rental Charges for Student Transportation Service\n(Includes Driver Salary, CNG Fuel, Maintenance, and Statutory MV Documents)',
-      vehicleInfo: 'Maruti Eeco\n(BR01PT5795)',
-      period: 'Oct 1, 2026 to Oct 31, 2026',
+      vehicleInfo: 'Maruti Suzuki Ertiga ZXI CNG\n(BR01PT9764)',
+      period: 'Dec 7, 2026 to Jan 7, 2027',
       kmRate: '',
-      amount: 22500,
-    },
-    {
-      id: 'item-2',
-      description: 'Trip Invoice Amount',
-      vehicleInfo: '',
-      period: '',
-      kmRate: '',
-      amount: 441,
+      amount: 50000,
     },
   ],
   accountName: 'CSC Travel Services Private Limited',
@@ -69,8 +64,16 @@ const createDefaultData = (): SchoolInvoiceData => ({
   accountNumber: '413505000807',
   ifscCode: 'ICIC0004135',
   paymentNote:
-    'Please arrange to credit the outstanding amount of {{AMOUNT}} at the earliest via Cheque, NEFT/RTGS, or Direct Bank Transfer to our official business account.',
+    'Kindly make the payment via Cheque, NEFT/RTGS, UPI, or Direct Bank Transfer to the account details mentioned below.',
+  paymentTerms: [
+    "Vehicle rental charges. Professional driver's salary. Fuel expenses up to 2,300 kilometres per month. Regular vehicle maintenance and other agreed maintenance expenses.",
+    'Additional Kilometre Charges: Any distance exceeding the monthly running limit of 2,300 kilometres shall be charged at ₹15 per additional kilometre.',
+    'Additional Duty Hours: Any duty performed beyond the permitted 10 hours per day shall be charged at ₹350 per additional hour.',
+  ].join('\n'),
+  showTerms: true,
   signatoryCompany: 'CSC Travel Services Private Limited',
+  showStamp: true,
+  showQr: true,
 });
 
 const inputClass =
@@ -320,7 +323,17 @@ export default function SchoolInvoicePage() {
                   />
                 </div>
                 <div>
-                  <label className={labelClass}>School Code</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-600">School Code</label>
+                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={formData.showSchoolCode ?? true}
+                        onChange={(e) => updateField('showSchoolCode', e.target.checked)}
+                      />
+                      Show
+                    </label>
+                  </div>
                   <input
                     type="text"
                     className={inputClass}
@@ -330,7 +343,17 @@ export default function SchoolInvoicePage() {
                   />
                 </div>
                 <div>
-                  <label className={labelClass}>Attn (Contact Person)</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-600">Attn (Contact Person)</label>
+                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={formData.showAttn ?? true}
+                        onChange={(e) => updateField('showAttn', e.target.checked)}
+                      />
+                      Show
+                    </label>
+                  </div>
                   <input
                     type="text"
                     className={inputClass}
@@ -622,6 +645,87 @@ export default function SchoolInvoicePage() {
                         value={formData.paymentNote}
                         onChange={(e) => updateField('paymentNote', e.target.value)}
                       />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-xs font-semibold text-slate-600">
+                          Terms &amp; Conditions
+                        </label>
+                        <div className="flex items-center gap-3">
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={formData.showTerms ?? true}
+                              onChange={(e) => updateField('showTerms', e.target.checked)}
+                            />
+                            Show Terms
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const current = (formData.paymentTerms ?? '')
+                                .split('\n')
+                                .map((s) => s.trim())
+                                .filter(Boolean);
+                              updateField('paymentTerms', [...current, ''].join('\n'));
+                              updateField('showTerms', true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <Plus className="h-3 w-3" /> Add term
+                          </button>
+                        </div>
+                      </div>
+                      {(formData.showTerms ?? true) && (
+                        <div className="space-y-2">
+                          {(formData.paymentTerms ?? '')
+                            .split('\n')
+                            .map((term, idx, arr) => (
+                              <div key={idx} className="flex items-start gap-1.5">
+                                <textarea
+                                  rows={2}
+                                  className={inputClass}
+                                  placeholder="Enter term..."
+                                  value={term}
+                                  onChange={(e) => {
+                                    const next = [...arr];
+                                    next[idx] = e.target.value.replace(/\n/g, ' ');
+                                    updateField('paymentTerms', next.join('\n'));
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = arr.filter((_, i) => i !== idx);
+                                    updateField('paymentTerms', next.join('\n'));
+                                  }}
+                                  className="mt-1.5 rounded p-1.5 text-red-500 hover:bg-red-50"
+                                  title="Remove term"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="sm:col-span-2 flex flex-wrap items-center gap-5">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formData.showStamp ?? true}
+                          onChange={(e) => updateField('showStamp', e.target.checked)}
+                        />
+                        Include Sign &amp; Mohar (Stamp)
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formData.showQr ?? true}
+                          onChange={(e) => updateField('showQr', e.target.checked)}
+                        />
+                        Include QR Scanner
+                      </label>
                     </div>
                   </div>
                 </div>
